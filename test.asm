@@ -468,4 +468,18 @@ LBRANCH:
     LDA     [$1234,PCR]
     LDA     [-$1234,PCR]
    
+    ; data directives with forward references
+    NOP
+    FCB     FWDB
+    NOP
+    FCB     FWDB,1,FWDB
+    NOP
+    FDB     FWDW
+    NOP
+    FDB     FWDW,1,FWDW
+    NOP
+
+FWDB EQU $5A
+FWDW EQU $1234
+
     END START

@@ -3770,22 +3770,22 @@ yyreduce:
 
   case 226:
 
-    { if ((yyval.ival) > 255) yyerror("byte value expected"); emit(LOBYTE((yyval.ival))); ;}
+    { if ((yyval.ival) > 255) yyerror("byte value expected"); adjust_fixup(FIXUP_NOCHANGE, -1); emit(LOBYTE((yyval.ival))); fixup_pending_index = FP_NONE; ;}
     break;
 
   case 227:
 
-    { if ((yyvsp[(3) - (3)].ival) > 255) yyerror("byte value expected"); emit(LOBYTE((yyvsp[(3) - (3)].ival))); ;}
+    { if ((yyvsp[(3) - (3)].ival) > 255) yyerror("byte value expected"); adjust_fixup(FIXUP_NOCHANGE, -1); emit(LOBYTE((yyvsp[(3) - (3)].ival))); fixup_pending_index = FP_NONE; ;}
     break;
 
   case 228:
 
-    { adjust_fixup(FIXUP_NOCHANGE, -1); emit_word((yyval.ival)); ;}
+    { adjust_fixup(FIXUP_NOCHANGE, -1); emit_word((yyval.ival)); fixup_pending_index = FP_NONE; ;}
     break;
 
   case 229:
 
-    { adjust_fixup(FIXUP_NOCHANGE, -1); emit_word((yyvsp[(3) - (3)].ival)); ;}
+    { adjust_fixup(FIXUP_NOCHANGE, -1); emit_word((yyvsp[(3) - (3)].ival)); fixup_pending_index = FP_NONE; ;}
     break;
 
   case 231:

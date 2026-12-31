@@ -871,12 +871,12 @@ strings: STRING             { symbols[$$].type = ST_STRING; emit_str(symbols[$$]
     | strings ',' STRING    { symbols[$3].type = ST_STRING; emit_str(symbols[$3].name); }
     ;
 
-bytes: byte_expr               { if ($$ > 255) yyerror("byte value expected"); emit(LOBYTE($$)); }
-    | bytes ',' byte_expr      { if ($3 > 255) yyerror("byte value expected"); emit(LOBYTE($3)); }
+bytes: byte_expr               { if ($$ > 255) yyerror("byte value expected"); adjust_fixup(FIXUP_NOCHANGE, -1); emit(LOBYTE($$)); fixup_pending_index = FP_NONE; }
+    | bytes ',' byte_expr      { if ($3 > 255) yyerror("byte value expected"); adjust_fixup(FIXUP_NOCHANGE, -1); emit(LOBYTE($3)); fixup_pending_index = FP_NONE; }
     ;
 
-words: word_expr             { adjust_fixup(FIXUP_NOCHANGE, -1); emit_word($$); }
-    | words ',' word_expr    { adjust_fixup(FIXUP_NOCHANGE, -1); emit_word($3); }
+words: word_expr             { adjust_fixup(FIXUP_NOCHANGE, -1); emit_word($$); fixup_pending_index = FP_NONE; }
+    | words ',' word_expr    { adjust_fixup(FIXUP_NOCHANGE, -1); emit_word($3); fixup_pending_index = FP_NONE; }
     ;
 
 push_registers: push_register
