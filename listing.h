@@ -22,7 +22,8 @@ typedef enum
 } LISTING_TYPE;
 
 // The text is recorded as it is read, since stdin can't be read twice
-int listing_add_line(const char *filename, int lineno);
+// expanded is for the lines of a macro call
+int listing_add_line(const char *filename, int lineno, int expanded);
 void listing_add_char(int line, int c);
 void listing_remove_char(int line);
 

@@ -30,6 +30,7 @@ typedef struct
 {
     char *filename;
     int lineno;
+    int expanded;
     char *text;
     int length, capacity;
     int first, last;        // statements on this line, or -1
@@ -61,17 +62,19 @@ static void *grow(void *items, int count, int *capacity, size_t size)
 //----------------------------------------
 // start a new line, returns its index
 //----------------------------------------
-int listing_add_line(const char *filename, int lineno)
+int listing_add_line(const char *filename, int lineno, int expanded)
 {
     lines = grow(lines, line_count, &line_capacity, sizeof(Line));
 
     Line *line = &lines[line_count];
     memset(line, 0, sizeof(*line));
     line->lineno = lineno;
+    line->expanded = expanded;
     line->first = line->last = -1;
 
-    // consecutive lines share the name
-    if (line_count > 0 && !strcmp(lines[line_count - 1].filename, filename))
+    // consecutive lines share the name, and macro calls
+    // are shown as a part of the file they are in
+    if (line_count > 0 && (expanded || !strcmp(lines[line_count - 1].filename, filename)))
         line->filename = lines[line_count - 1].filename;
     else
         line->filename = strdup(filename);
@@ -129,7 +132,11 @@ static void write_row(FILE *f, const char *address, const char *code, const Line
     while (length > 0 && strchr(" \t\r", line->text[length - 1]))
         length--;
 
-    fprintf(f, "%-5s  %-*s  %5d", address, BYTES_PER_ROW * 2, code, line->lineno);
+    fprintf(f, "%-5s  %-*s  ", address, BYTES_PER_ROW * 2, code);
+    if (line->expanded)
+        fprintf(f, "%5s", "+");
+    else
+        fprintf(f, "%5d", line->lineno);
     if (length > 0)
         fprintf(f, "  %.*s", length, line->text);
     fputc('\n', f);

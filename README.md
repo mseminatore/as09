@@ -39,7 +39,6 @@ There are some portions of Disk EDTASM+ that are not supported. Specifically:
 
 - Line numbers
 - Save and load commands
-- Macros
 - Emulation and debugging
 
 And there are some new, more modern, assembler features that are not present in Disk EDTASM+ like:
@@ -63,6 +62,7 @@ CLRD | equivalent to CLRA followed by CLRB
 CLRZ | Clear zero flag, equivalent to ANDCC #$FC
 FCZ string | Declares a null terminated string
 IF, IFDEF, IFNDEF, ELSE, ENDIF | Conditional assembly (see below)
+MACRO, ENDM | Macro definition (see below)
 INCLUDE string | Includes file in assembly
 SETC | Set carry flag, equivalent to ORCC #$01
 SETZ | Set zero flag, equivalent to ORCC #$04
@@ -104,6 +104,48 @@ The EDTASM+ names `COND` and `ENDC` can be used in place of `IF` and `ENDIF`.
   same file as its `IF`.
 - Only symbols defined earlier in the source count, since as09 reads it once.
 - There are no comparison operators. `IF VERSION-2` is true when `VERSION` is not 2.
+
+Use `-D` to define a symbol on the command line, for example to choose what to
+assemble without editing the source. Its value is 1 if you don't give one:
+
+```console
+% as09 -D DEBUG -D SIZE=0x20 -b -o program.bin program.asm
+```
+
+Values can be decimal, or hex with `0x` or `$`. Put quotes around one with `$`, because
+the shell treats it specially. Defining the same symbol with `EQU` in the source is an
+error, so put a default value inside `IFNDEF`.
+
+## Macros
+
+Macros work as in Disk EDTASM+. Define one with `MACRO` and `ENDM` before using it, then
+use its name as an instruction:
+
+```asm
+FILL MACRO
+  LDA \0
+  LDX \1
+\.A: STA ,X+
+  CMPX \1+$10
+  BNE \.A
+  ENDM
+
+  FILL #$F8,#$450
+  FILL #$F7,#$500
+```
+
+- `\0` to `\9` are replaced with the first ten arguments, and `\A` to `\Z` with the next
+  26. They aren't replaced in strings or comments.
+- `\.A` makes a label that is different each time the macro is used, such as `A0000`.
+  The name can be longer, as in `\.LOOP`.
+- Put an argument that contains a comma or space in parentheses, as in `LOAD (5,X)`. The
+  parentheses are removed. Strings in quotes don't need them.
+- `NARG` is the number of arguments in the latest macro call. Use it with `IF` for
+  optional arguments.
+- Unlike in EDTASM+, a macro can call other macros, and itself if `IF` ends it. A macro
+  can't have the same name as an instruction.
+
+Listings show the lines of a macro with `+` instead of a line number.
 
 # Using as09
 
@@ -198,8 +240,8 @@ END START
 ```
 
 Build the linker with `make -C aout`. Use its full path, since most systems have
-another `ld`. The `aout2bin` tool, which is built with as09, makes a file that the
-CoCo can load with `LOADM`. It can also make the other formats that as09 does:
+another `ld`. Building as09 also builds the `aout2bin` tool, which converts a linked
+program to a file that the CoCo can load with `LOADM`. It can also make the other formats that as09 does:
 
 ```console
 % aout2bin -x program.out program.hex
@@ -291,7 +333,8 @@ changes then a code generation error may have been introduced. The tests also
 link the object files from `tests/link1.asm` and `tests/link2.asm`, comparing the
 result to `tests/linked.txt` and `tests/linked.bin`,
 and do the same for programs that use sections, libraries, and high and low bytes of addresses.
-Listing files are compared to `tests/listing.lst` and `tests/sect1.lst`.
+Listing files are compared to `tests/listing.lst`, `tests/sect1.lst` and `tests/macro.lst`,
+and error messages to `tests/errors.txt`.
 
 The tests can be run via Make or CMake. For makefile usage:
 

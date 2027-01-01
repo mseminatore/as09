@@ -49,6 +49,18 @@ set(build ${directory})
 set(directory ${TESTS})
 run(${AS09} -l ${build}/listing.lst -o ${build}/listing.out listing.asm)
 run(${AS09} -n -l ${build}/sect1.lst -o ${build}/sect1.o sect1.asm)
+run(${AS09} -D DEBUG -DSIZE=0x20 -l ${build}/macro.lst -o ${build}/macro.out macro.asm)
 set(directory ${build})
 run(${CMAKE_COMMAND} -E compare_files listing.lst ${TESTS}/listing.lst)
 run(${CMAKE_COMMAND} -E compare_files sect1.lst ${TESTS}/sect1.lst)
+run(${CMAKE_COMMAND} -E compare_files macro.lst ${TESTS}/macro.lst)
+
+# error messages
+execute_process(COMMAND ${AS09} -o ${build}/errors.out errors.asm WORKING_DIRECTORY ${TESTS}
+    RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE errors)
+file(READ ${TESTS}/errors.txt expected)
+string(REPLACE "\r" "" errors "${errors}")
+string(REPLACE "\r" "" expected "${expected}")
+if (result EQUAL 0 OR NOT errors STREQUAL expected)
+    message(FATAL_ERROR "errors (${result}) differ from errors.txt:\n${errors}")
+endif()

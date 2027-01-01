@@ -73,3 +73,7 @@ test: all
 	diff listing_lst.out tests/listing.lst
 	cd tests && ../as09 -n -l ../sect1_lst.out -o ../sect1.o sect1.asm
 	diff sect1_lst.out tests/sect1.lst
+	cd tests && ../as09 -D DEBUG -DSIZE=0x20 -l ../macro_lst.out -o ../macro.out macro.asm
+	diff macro_lst.out tests/macro.lst
+	cd tests && ! ../as09 -o ../errors.out errors.asm 2> ../errors_txt.out
+	diff errors_txt.out tests/errors.txt

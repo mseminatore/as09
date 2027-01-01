@@ -71,16 +71,54 @@ enum
 // branch types
 typedef enum { BR_SHORT, BR_LONG, BR_LONG_NOPREFIX } BRANCH_TYPE;
 
+// a name that is kept until the end, since errors can refer to it
+typedef struct Name
+{
+    char *text;
+    struct Name *next;
+} Name;
+
+// where something is in the source
+typedef struct MacroCall MacroCall;
+
+typedef struct
+{
+    const char *filename;
+    int lineno;
+    const MacroCall *call;  // macro call it came from, if any
+} Position;
+
+struct MacroCall
+{
+    const char *name;
+    Position from;
+    MacroCall *next;        // in the list of all calls
+};
+
 typedef struct
 {
     FILE *fptr;
     int yylineno;
     int column;
-    char *filename;    
+    const char *filename;
     int line_used;          // has there been a token on this line?
     int listing_line;       // line in the listing, if there is one
     int listing_eol;        // has its end been read?
+    const MacroCall *macro; // macro call this is, or is included by
+    char *text;             // the text of a macro call, NULL for a file
+    size_t text_pos;
 } FileNode;
+
+// macro definition
+typedef struct Macro
+{
+    char *name;
+    char *text;             // the lines between MACRO and ENDM
+    size_t length, capacity;
+    const char *filename;   // where it was defined
+    int lineno;             // of the first line of text
+    struct Macro *next;
+} Macro;
 
 // conditional assembly block
 typedef struct
@@ -157,13 +195,12 @@ typedef struct
 // fixup structure def'n
 typedef struct
 {
-    const char *filename;   // file where fixup resides
+    Position position;      // where the fixup resides
     int symbol;             // symbol not yet defined, or section
     int addend;             // added to the symbol's value
     int section;            // section to be patched
     int addr;               // address where symbol address is to be patched
     FIXUP_TYPE type;        // type of fixup imm8/16 or rel8/16
-    int lineno;             // line number where fixup resides
 } Fixup_t;
 
 // token structure def'n
@@ -177,6 +214,7 @@ typedef struct
 // function decls
 //-----------------
 int yylex();
+Position error_position(int syntax_error);
 void yyerror(char*);
 int add_fixup(int symbol, int addend, int addr, FIXUP_TYPE type);
 Expr expr_const(int value);
@@ -190,6 +228,10 @@ int expr_operand(Expr e, FIXUP_TYPE type);
 int expr_byte_operand(Expr e);
 void define_symbol(int symbol, int type, Expr e);
 int is_defined(int symbol);
+Macro *find_macro(const char *name);
+int isToken(const char *s);
+int lookup_symbol(const char *name);
+int add_symbol(const char *name, int lineno);
 void import_symbol(int symbol);
 void export_symbol(int symbol);
 

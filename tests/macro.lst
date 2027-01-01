@@ -1,0 +1,133 @@
+macro.asm:
+                             1  ;---------------------------------------------
+                             2  ; macros and -D, compared with macro.lst by
+                             3  ; link.cmake, which defines DEBUG and SIZE
+                             4  ;---------------------------------------------
+                             5      ORG     $1000
+                             6
+                             7  GRAPH MACRO                 ; as in the Disk EDTASM+ manual
+                             8      LDA     \0              ; comments aren't changed, \0
+                             9      LDX     \1
+                            10  \.A: STA    ,X+
+                            11      CMPX    \1+$10
+                            12      BNE     \.A
+                            13      ENDM
+                            14
+                            15  TEXT macro
+                            16      FCC     \0, "\n\0" FCB NARG     ; nor are strings
+                            17      endm
+                            18
+                            19  OPT MACRO                   ; \1 is optional
+                            20      IF NARG-1
+                            21      LDB     \1
+                            22      ELSE
+                            23      LDB     #NARG
+                            24      ENDIF
+                            25      ENDM
+                            26
+                            27  OUTER MACRO                 ; calls others
+                            28      TEXT    "a;b, c"
+                            29      OPT     \0
+                            30      INCLUDE "listing.inc"
+                            31      OPT     \0, \B
+                            32      LDB     #NARG
+                            33      ENDM
+                            34
+                            35  LOADS MACRO
+                            36      LDA     \0
+                            37      LDA     \1
+                            38      ENDM
+                            39
+                            40  REPEAT MACRO                ; calls itself
+                            41  N   SET N-1
+                            42      FCB     N
+                            43      IF N
+                            44      REPEAT
+                            45      ENDIF
+                            46      ENDM
+                            47
+                            48  NONE MACRO
+                            49      ENDM
+                            50
+1000                        51  START:
+                            52      GRAPH   #$F8,#$450      ; first
+1000   86F8                  +      LDA     #$F8              ; comments aren't changed, \0
+1002   8E0450                +      LDX     #$450
+1005   A780                  +  A0000: STA    ,X+
+1007   8C0460                +      CMPX    #$450+$10
+100A   26F9                  +      BNE     A0000
+100C                        53  L2: graph   #$F7 , #$500
+100C   86F7                  +      LDA     #$F7              ; comments aren't changed, \0
+100E   8E0500                +      LDX     #$500
+1011   A780                  +  A0001: STA    ,X+
+1013   8C0510                +      CMPX    #$500+$10
+1016   26F9                  +      BNE     A0001
+1018   8602                 54      LDA     #NARG
+                            55      OUTER   #3,1,2,3,4,5,6,7,8,9,10,#99
+                             +      TEXT    "a;b, c"
+101A   613B622C20630A30      +      FCC     "a;b, c", "\n\0" FCB NARG     ; nor are strings
+1022   01
+                             +      OPT     #3
+                             +      IF NARG-1
+                             +      LDB     \1
+                             +      ELSE
+1023   C601                  +      LDB     #NARG
+                             +      ENDIF
+                             +      INCLUDE "listing.inc"
+
+listing.inc:
+                             1  ; included by listing.asm
+                             2      IFDEF DEBUG
+1025   C602                  3      LDB     #2
+                             4      ENDIF
+1027   12                    5      NOP
+                             +      OPT     #3, #99
+                             +      IF NARG-1
+1028   C663                  +      LDB     #99
+                             +      ELSE
+                             +      LDB     #NARG
+                             +      ENDIF
+102A   C602                  +      LDB     #NARG
+
+macro.asm:
+                            56      LOADS   (5,X),([6,X])
+102C   A605                  +      LDA     5,X
+102E   A69806                +      LDA     [6,X]
+                            57      LOADS   (L2),#(1+2)*2
+1031   B6100C                +      LDA     L2
+1034   8606                  +      LDA     #(1+2)*2
+       =0003                58  N   SET 3
+                            59      REPEAT
+       =0002                 +  N   SET N-1
+1036   02                    +      FCB     N
+                             +      IF N
+                             +      REPEAT
+       =0001                 +  N   SET N-1
+1037   01                    +      FCB     N
+                             +      IF N
+                             +      REPEAT
+       =0000                 +  N   SET N-1
+1038   00                    +      FCB     N
+                             +      IF N
+                             +      REPEAT
+                             +      ENDIF
+                             +      ENDIF
+                             +      ENDIF
+                            60      NONE
+1039                        61      RMB     NARG            ; 0
+1039   8E1039               62  NONE: LDX   #NONE           ; a label can have the same name
+                            63      IFDEF GRAPH
+103C   C620                 64      LDB     #SIZE
+                            65      ENDIF
+                            66  END START
+
+Symbols:
+1005   label   A0000
+1011   label   A0001
+0001   equ     DEBUG
+100C   label   L2
+0000   set     N
+0000   set     NARG
+1039   label   NONE
+0020   equ     SIZE
+1000   label   START

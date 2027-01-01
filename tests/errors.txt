@@ -1,0 +1,15 @@
+ERROR: 'byte value expected' in file 'errors.asm' near line 4
+  in macro 'BYTE' called from 'errors.asm' line 10
+ERROR: 'byte value expected' in file 'errors.asm' near line 13
+ERROR: 'byte value expected' in file 'errors.asm' near line 4
+  in macro 'BYTE' called from 'errors.asm' line 7
+  in macro 'WORD' called from 'errors.asm' line 18
+ERROR: 'constant expression expected' in file 'errors.asm' near line 19
+ERROR: 'ENDIF without IF' in file 'errors.asm' near line 21
+ERROR: 'syntax error' in file 'errors.asm' near line 25
+ERROR: undefined symbol 'UNDEF1' in file errors.asm, line 3
+  in macro 'BYTE' called from 'errors.asm' line 10
+ERROR: undefined symbol 'UNDEF2' in file errors.asm, line 17
+ERROR: undefined symbol 'UNDEF1' in file errors.asm, line 3
+  in macro 'BYTE' called from 'errors.asm' line 7
+  in macro 'WORD' called from 'errors.asm' line 18

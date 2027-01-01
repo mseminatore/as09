@@ -78,7 +78,7 @@ int pcr_operand_size = 0;           // bytes in known PC relative offset, if any
 #define MAX_FILE_STACK 50
 
 int file_stack_ptr = 0;
-FileNode file_nodes[MAX_FILE_STACK];
+FileNode file_nodes[MAX_FILE_STACK] = { { .filename = "command line" } };
 
 // conditional assembly blocks that are open
 #define MAX_CONDITIONALS 64
@@ -87,6 +87,13 @@ Conditional conditionals[MAX_CONDITIONALS];
 int conditional_count = 0;
 int condition_line = FALSE;         // reading the line of an IF, where EOL is a token
 int condition_false = FALSE;        // skip to ELSE or ENDIF before the next token
+
+// macros
+#define MAX_MACRO_ARGS 36           // \0 to \9 and \A to \Z
+
+Macro *macros = NULL;
+MacroCall *macro_call_list = NULL;
+int macro_calls = 0;                // makes the \.A symbols of each call unique
 
 // statement being added to the listing
 LISTING_TYPE statement_type = LISTING_CODE;
@@ -167,11 +174,67 @@ Opcodes opcodes[] =
 };
 
 //------------------------
+// keep a copy of a name
+//------------------------
+Name *names = NULL;
+
+const char *keep_name(const char *s)
+{
+    Name *name;
+
+    for (name = names; name; name = name->next)
+    {
+        if (!strcmp(name->text, s))
+            return name->text;
+    }
+
+    name = malloc(sizeof(Name));
+    if (!name || !(name->text = strdup(s)))
+    {
+        fprintf(stderr, "ERROR: out of memory\n");
+        exit(1);
+    }
+    name->next = names;
+    names = name;
+    return name->text;
+}
+
+//------------------------
+// position being read
+//------------------------
+Position current_position(void)
+{
+    Position p = { CURRENT_FILE, CURRENT_LINENO, CURRENT_NODE.macro };
+    return p;
+}
+
+//------------------------
+// show the macro calls
+// that led to a position
+//------------------------
+void show_macro_calls(Position p)
+{
+    for (int depth = 0; p.call; depth++)
+    {
+        if (depth == 5)
+        {
+            fprintf(stderr, "  ...\n");
+            return;
+        }
+        fprintf(stderr, "  in macro '%s' called from '%s' line %d\n", p.call->name, p.call->from.filename, p.call->from.lineno);
+        p = p.call->from;
+    }
+}
+
+//------------------------
 // error routine
 //------------------------
 void yyerror(char *s)
 {
-    fprintf(stderr, "ERROR: '%s' in file '%s' near line %d\n", s, CURRENT_FILE, CURRENT_LINENO);
+    Position p = error_position(!strncmp(s, "syntax error", 12));
+
+    fprintf(stderr, "ERROR: '%s' in file '%s' near line %d\n", s, p.filename, p.lineno);
+    show_macro_calls(p);
     err_count++;
 }
 
@@ -180,7 +243,10 @@ void yyerror(char *s)
 //------------------------
 void yywarning(char *s)
 {
-    fprintf(stderr, "WARNING: '%s' in file '%s' near line %d\n", s, CURRENT_FILE, CURRENT_LINENO);
+    Position p = error_position(FALSE);
+
+    fprintf(stderr, "WARNING: '%s' in file '%s' near line %d\n", s, p.filename, p.lineno);
+    show_macro_calls(p);
     warn_count++;
 }
 
@@ -218,12 +284,15 @@ int push_file(const char *filename, FILE *fptr)
 
     file_stack_ptr++;
     file_nodes[file_stack_ptr].fptr = fptr;
-    file_nodes[file_stack_ptr].filename = strdup(filename);
+    file_nodes[file_stack_ptr].filename = keep_name(filename);
     file_nodes[file_stack_ptr].yylineno = 1;
     file_nodes[file_stack_ptr].column = 1;
     file_nodes[file_stack_ptr].line_used = FALSE;
     file_nodes[file_stack_ptr].listing_line = LISTING_NO_LINE;
     file_nodes[file_stack_ptr].listing_eol = FALSE;
+    file_nodes[file_stack_ptr].macro = file_nodes[file_stack_ptr - 1].macro;
+    file_nodes[file_stack_ptr].text = NULL;
+    file_nodes[file_stack_ptr].text_pos = 0;
 
     yyin = fptr;
     LOG("Push '%s' onto parser input stack (depth = %d)\n", filename, file_stack_ptr);
@@ -246,6 +315,41 @@ void include_file(const char *filename)
 }
 
 //-----------------------------------
+// push the text of a macro call onto
+// the stack, which frees it at the end
+//-----------------------------------
+void push_macro(const Macro *macro, char *text)
+{
+    if (file_stack_ptr + 1 >= MAX_FILE_STACK)
+    {
+        // don't return, this is probably endless
+        yyerror("too many nested macro calls");
+        exit(1);
+    }
+
+    MacroCall *call = malloc(sizeof(MacroCall));
+    if (!call)
+    {
+        fprintf(stderr, "ERROR: out of memory\n");
+        exit(1);
+    }
+    call->name = macro->name;
+    call->from = current_position();
+    call->next = macro_call_list;
+    macro_call_list = call;
+
+    file_stack_ptr++;
+    memset(&CURRENT_NODE, 0, sizeof(CURRENT_NODE));
+    CURRENT_NODE.filename = macro->filename;
+    CURRENT_NODE.yylineno = macro->lineno;
+    CURRENT_NODE.column = 1;
+    CURRENT_NODE.listing_line = LISTING_NO_LINE;
+    CURRENT_NODE.macro = call;
+    CURRENT_NODE.text = text;
+    LOG("Push macro '%s' onto parser input stack (depth = %d)\n", macro->name, file_stack_ptr);
+}
+
+//-----------------------------------
 // pop input file off the stack
 //-----------------------------------
 void pop_file_stack()
@@ -255,8 +359,9 @@ void pop_file_stack()
 
     LOG("Popping '%s' from parser input stack (depth = %d)\n", file_nodes[file_stack_ptr].filename, file_stack_ptr-1);
 
-    free(file_nodes[file_stack_ptr].filename);
-    fclose(file_nodes[file_stack_ptr].fptr);
+    free(file_nodes[file_stack_ptr].text);
+    if (file_nodes[file_stack_ptr].fptr)
+        fclose(file_nodes[file_stack_ptr].fptr);
 
     file_stack_ptr--;
     yyin = file_nodes[file_stack_ptr].fptr;
@@ -267,7 +372,18 @@ void pop_file_stack()
 //-----------------------------------
 int getch()
 {
-    int c = fgetc(yyin);
+    int c;
+
+    if (CURRENT_NODE.text)
+    {
+        c = (unsigned char)CURRENT_NODE.text[CURRENT_NODE.text_pos];
+        if (c)
+            CURRENT_NODE.text_pos++;
+        else
+            c = EOF;
+    }
+    else
+        c = fgetc(yyin);
 
     if (g_szListingFilename && c != EOF)
     {
@@ -275,7 +391,7 @@ int getch()
 
         if (file->listing_line == LISTING_NO_LINE || file->listing_eol)
         {
-            file->listing_line = listing_add_line(file->filename, file->yylineno);
+            file->listing_line = listing_add_line(file->filename, file->yylineno, file->text != NULL);
             file->listing_eol = FALSE;
         }
 
@@ -299,7 +415,24 @@ int ungetch(int c)
         else
             listing_remove_char(file_nodes[file_stack_ptr].listing_line);
     }
+
+    if (CURRENT_NODE.text)
+    {
+        if (c != EOF)
+            CURRENT_NODE.text_pos--;
+        return c;
+    }
     return ungetc(c, yyin);
+}
+
+//-----------------------------------
+// count the line that was just read
+//-----------------------------------
+void next_line()
+{
+    if (!CURRENT_NODE.text)
+        lineno++;
+    CURRENT_LINENO++;
 }
 
 //----------------------------------------------
@@ -837,7 +970,8 @@ void emit_data_word(Expr e)
 %token <ival> SETDP ORG FCB FDB FCC RMB END FCZ
 %token IMPORT EXPORT SECTION
 %token IF IFDEF IFNDEF EOL
-%token ELSE ENDIF /* handled by the lexer */
+%token ELSE ENDIF ENDM /* handled by the lexer */
+%token MACRO
 %token <ival> SETC CLRC SETZ CLRZ CLRD ASLD ASRD
 
 %type <ival> register index_register accumulator op8 op16 push_registers push_register
@@ -867,6 +1001,7 @@ line: label
     | SECTION ID        { select_section(symbols[$2].name); }
     | INCLUDE STRING    { include_file($2); free($2); }
     | IF word_expr EOL  { condition_false = expr_const_value($2) == 0; }
+    | ID MACRO          /* the lexer reads the definition */
     | IFDEF ID EOL      { condition_false = !is_defined($2); }
     | IFNDEF ID EOL     { condition_false = is_defined($2); }
     ;
@@ -1359,9 +1494,74 @@ Tokens tokens[] =
     {"ENDIF", ENDIF},
     {"COND", IF},
     {"ENDC", ENDIF},
+    {"MACRO", MACRO},
+    {"ENDM", ENDM},
 
     { NULL, 0}
 };
+
+//-----------------------------------
+// define a symbol from the command
+// line, as NAME or NAME=value
+//-----------------------------------
+void define_option(const char *option)
+{
+    char name[BUF_SIZE];
+    size_t length = 0;
+    long value = 1;
+    int valid = isalpha((unsigned char)option[0]);
+
+    while (length < sizeof(name) - 1 && (option[length] == '_' || isalnum((unsigned char)option[length])))
+    {
+        name[length] = option[length];
+        length++;
+    }
+    name[length] = 0;
+
+    if (option[length] == '=')
+    {
+        const char *s = &option[length + 1];
+        int negative = *s == '-';
+        int base = 10;
+        char *end;
+
+        if (negative)
+            s++;
+        if (*s == '$')
+        {
+            base = 16;
+            s++;
+        }
+        else if (s[0] == '0' && (s[1] == 'x' || s[1] == 'X'))
+        {
+            base = 16;
+            s += 2;
+        }
+
+        value = strtol(s, &end, base);
+        if (!isxdigit((unsigned char)*s) || *end || value > 0xFFFF)
+            valid = FALSE;
+        if (negative)
+            value = -value;
+    }
+    else if (option[length])
+        valid = FALSE;
+
+    if (!valid)
+        fprintf(stderr, "ERROR: -D requires NAME or NAME=number, not '%s'\n", option);
+    else if (isToken(name))
+        fprintf(stderr, "ERROR: -D cannot define '%s', it is a reserved word\n", name);
+    else if (lookup_symbol(name) != -1)
+        fprintf(stderr, "ERROR: -D defines '%s' more than once\n", name);
+    else
+    {
+        int symbol = add_symbol(name, 0);
+        symbols[symbol].type = ST_EQU;
+        symbols[symbol].value = (int)value;
+        return;
+    }
+    exit(1);
+}
 
 //-----------------------------------
 // get options from the command line
@@ -1427,6 +1627,16 @@ int getopt(int n, char *args[])
 			g_szOutputFilename = args[++i];
 			continue;	// the filename is not an option
 		}
+
+        // flag for defining a symbol, with or without a space before it
+        if (args[i][1] == 'D')
+        {
+            const char *option = &args[i][2];
+            if (!*option && args[i + 1])
+                option = args[++i];
+            define_option(option);
+            continue;
+        }
 
         // flag for setting listing file name
         if (args[i][1] == 'l')
@@ -1624,7 +1834,7 @@ void define_symbol(int symbol, int type, Expr e)
 int is_defined(int symbol)
 {
     symbols[symbol].refd++;
-    return symbols[symbol].type != ST_UNDEF || symbols[symbol].imported;
+    return symbols[symbol].type != ST_UNDEF || symbols[symbol].imported || find_macro(symbols[symbol].name) != NULL;
 }
 
 //------------------------
@@ -1667,8 +1877,7 @@ int add_fixup(int symbol, int addend, int addr, FIXUP_TYPE type)
     fixups[fixup_count].section     = current_section;
     fixups[fixup_count].addr        = addr;
     fixups[fixup_count].type        = type;
-    fixups[fixup_count].filename    = strdup(CURRENT_FILE);
-    fixups[fixup_count].lineno      = CURRENT_LINENO;
+    fixups[fixup_count].position    = error_position(FALSE);
 
     fixup_count++;
     return fixup_count - 1;
@@ -1753,7 +1962,8 @@ void add_relocation(const Fixup_t *f, int symbol, int section)
 //------------------------
 void fixup_error(const Fixup_t *f, const char *s)
 {
-    fprintf(stderr, "ERROR: %s in file '%s' near line %d\n", s, f->filename, f->lineno);
+    fprintf(stderr, "ERROR: %s in file '%s' near line %d\n", s, f->position.filename, f->position.lineno);
+    show_macro_calls(f->position);
     err_count++;
 }
 
@@ -1784,7 +1994,8 @@ void apply_fixups()
             // check that the symbol was defined
             if (s->type == ST_UNDEF)
             {
-                fprintf(stderr, "ERROR: undefined symbol '%s' in file %s, line %d\n", s->name, f->filename, f->lineno);
+                fprintf(stderr, "ERROR: undefined symbol '%s' in file %s, line %d\n", s->name, f->position.filename, f->position.lineno);
+                show_macro_calls(f->position);
                 err_count++;
                 continue;
             }
@@ -2158,8 +2369,7 @@ static void skip_conditional(void)
         if ((c = getch()) == EOF)
             return;
 
-        lineno++;
-        CURRENT_LINENO++;
+        next_line();
 
         while ((c = getch()) == ' ' || c == '\t');
         if (!isalpha(c))
@@ -2243,10 +2453,372 @@ static void conditional_token(int token)
     }
 }
 
+//---------------------------------------------
+// find a macro, returns NULL if there is none
+//---------------------------------------------
+Macro *find_macro(const char *name)
+{
+    Macro *macro = macros;
+
+    while (macro && strcasecmp(name, macro->name))
+        macro = macro->next;
+    return macro;
+}
+
+//---------------------------------------------
+// add to the text of a macro
+//---------------------------------------------
+static void add_text(Macro *macro, const char *s, size_t length)
+{
+    if (macro->length + length + 1 > macro->capacity)
+    {
+        macro->capacity = (macro->length + length + 1) * 2;
+        macro->text = realloc(macro->text, macro->capacity);
+        if (!macro->text)
+        {
+            fprintf(stderr, "ERROR: out of memory\n");
+            exit(1);
+        }
+    }
+    memcpy(&macro->text[macro->length], s, length);
+    macro->length += length;
+    macro->text[macro->length] = 0;
+}
+
+//---------------------------------------------
+// does some text start with this word, which
+// must be in upper case?
+//---------------------------------------------
+static int is_word(const char *s, const char *word)
+{
+    size_t length = strlen(word);
+
+    for (size_t i = 0; i < length; i++)
+    {
+        if (toupper((unsigned char)s[i]) != word[i])
+            return FALSE;
+    }
+    return s[length] != '_' && !isalnum((unsigned char)s[length]);
+}
+
+//---------------------------------------------
+// read a macro definition, after MACRO
+//---------------------------------------------
+static void read_macro(const char *name)
+{
+    Macro *macro = calloc(1, sizeof(Macro));
+    int first_line = CURRENT_LINENO;
+    int c;
+
+    if (!macro)
+    {
+        fprintf(stderr, "ERROR: out of memory\n");
+        exit(1);
+    }
+    macro->name = strdup(name);
+    macro->filename = CURRENT_FILE;
+    macro->lineno = CURRENT_LINENO + 1;
+    add_text(macro, "", 0);
+
+    if (isToken(name))
+        yyerror("macro name is a reserved word");
+    else if (find_macro(name))
+        yyerror("macro already defined");
+
+    // only a comment can follow
+    while ((c = getch()) == ' ' || c == '\t' || c == '\r');
+    if (c != ';' && c != '\n' && c != EOF)
+        yyerror("unexpected text after MACRO");
+    ungetch(c);
+    skipToEOL();
+
+    while ((c = getch()) != EOF)
+    {
+        size_t line = macro->length;
+        char buf[BUF_SIZE];
+
+        // c is the end of the previous line
+        next_line();
+
+        // does this line end the definition?
+        while ((c = getch()) == ' ' || c == '\t')
+            add_text(macro, " ", 1);
+        if (isalpha(c))
+        {
+            getWord(c, buf, sizeof(buf));
+            if (isToken(buf) == ENDM)
+            {
+                macro->length = line;
+                macro->text[line] = 0;
+                macro->next = macros;
+                macros = macro;
+                LOG("New macro: '%s'\n", name);
+                return;
+            }
+            add_text(macro, buf, strlen(buf));
+        }
+        else
+            ungetch(c);
+
+        // copy the rest
+        size_t rest = macro->length;
+        while ((c = getch()) != '\n' && c != EOF)
+        {
+            char ch = (char)c;
+            if (c)
+                add_text(macro, &ch, 1);
+        }
+        ungetch(c);
+
+        const char *s = &macro->text[rest];
+        while (*s == ' ' || *s == '\t')
+            s++;
+        if (is_word(s, "MACRO"))
+            yyerror("macro definition inside another, is ENDM missing?");
+
+        add_text(macro, "\n", 1);
+    }
+
+    fprintf(stderr, "ERROR: MACRO without ENDM in file '%s' line %d\n", CURRENT_FILE, first_line);
+    err_count++;
+    macro->next = macros;
+    macros = macro;
+}
+
+//---------------------------------------------
+// read one argument of a macro call, up to a
+// comma or space that isn't quoted or in
+// parentheses
+//---------------------------------------------
+static void read_macro_argument(char *buf, size_t size)
+{
+    size_t length = 0;
+    int depth = 0, quote = 0;
+    int enclosed = TRUE;    // is all of it in one pair of parentheses?
+    int c;
+
+    while ((c = getch()) != EOF && c != '\n')
+    {
+        if (!quote && depth == 0 && strchr(" \t\r,;", c))
+            break;
+
+        if (length >= size - 1)
+        {
+            yyerror("macro argument too long");
+            break;
+        }
+
+        if (!quote && depth == 0 && c != '(')
+            enclosed = FALSE;
+
+        if (quote)
+        {
+            if (c == '\\')
+            {
+                // an escaped character doesn't end the string
+                buf[length++] = (char)c;
+                c = getch();
+                if (c == EOF || c == '\n' || length >= size - 1)
+                    break;
+            }
+            else if (c == quote)
+                quote = 0;
+        }
+        else if (c == '\'' || c == '"')
+            quote = c;
+        else if (c == '(')
+        {
+            // a second pair, such as (A)(B)
+            if (depth == 0 && length > 0)
+                enclosed = FALSE;
+            depth++;
+        }
+        else if (c == ')' && depth > 0)
+            depth--;
+
+        buf[length++] = (char)c;
+    }
+    ungetch(c);
+
+    if (quote)
+        yyerror("missing end quote");
+    else if (depth > 0)
+        yyerror("missing ')' in macro argument");
+    else if (enclosed && length >= 2)
+    {
+        // the parentheses are not a part of the value
+        length -= 2;
+        memmove(buf, buf + 1, length);
+    }
+    buf[length] = 0;
+}
+
+//---------------------------------------------
+// set NARG to the number of arguments
+//---------------------------------------------
+static void set_narg(int count)
+{
+    int symbol = lookup_symbol("NARG");
+
+    if (symbol == -1)
+        symbol = add_symbol("NARG", lineno);
+    if (symbol == -1)
+        return;
+
+    if (symbols[symbol].imported || (symbols[symbol].type != ST_UNDEF && symbols[symbol].type != ST_SET))
+        yyerror("NARG is reserved for macro calls");
+
+    symbols[symbol].type = ST_SET;
+    symbols[symbol].value = count;
+    symbols[symbol].section = SYM_NONE;
+}
+
+//---------------------------------------------
+// expand a macro call, after its name. What
+// it expands to is read next
+//---------------------------------------------
+static void call_macro(const Macro *macro)
+{
+    static char args[MAX_MACRO_ARGS][BUF_SIZE];
+    Macro text = { 0 };
+    char unique[16];
+    int count = 0;
+    int quote = 0, comment = FALSE;
+    int c;
+
+    for (;;)
+    {
+        while ((c = getch()) == ' ' || c == '\t' || c == '\r');
+        ungetch(c);
+        if (c == ';' || c == '\n' || c == EOF)
+            break;
+
+        if (count == MAX_MACRO_ARGS)
+        {
+            yyerror("too many macro arguments");
+            skipToEOL();
+            break;
+        }
+        read_macro_argument(args[count++], BUF_SIZE);
+
+        while ((c = getch()) == ' ' || c == '\t' || c == '\r');
+        if (c == ',')
+            continue;
+
+        ungetch(c);
+        if (c != ';' && c != '\n' && c != EOF)
+        {
+            // defining it again looks like a call
+            if (count == 1 && !strcasecmp(args[0], "MACRO"))
+                break;
+            yyerror("unexpected text after macro arguments");
+            skipToEOL();
+        }
+        break;
+    }
+
+    if (count == 1 && !strcasecmp(args[0], "MACRO"))
+    {
+        read_macro(macro->name);
+        return;
+    }
+
+    snprintf(unique, sizeof(unique), "%04X", macro_calls++);
+    add_text(&text, "", 0);
+
+    for (const char *s = macro->text; *s; s++)
+    {
+        if (*s == '\n')
+        {
+            quote = 0;
+            comment = FALSE;
+        }
+        else if (comment)
+            ;
+        else if (quote)
+        {
+            // nothing is replaced in strings, where \ has another use
+            if (*s == '\\' && s[1] && s[1] != '\n')
+                add_text(&text, s++, 1);
+            else if (*s == quote)
+                quote = 0;
+        }
+        else if (*s == '\'' || *s == '"')
+            quote = *s;
+        else if (*s == ';')
+            comment = TRUE;
+        else if (*s == '\\' && s[1] == '.' && isalpha((unsigned char)s[2]))
+        {
+            // a symbol that is different in each call
+            for (s += 2; *s == '_' || isalnum((unsigned char)*s); s++)
+                add_text(&text, s, 1);
+            add_text(&text, unique, strlen(unique));
+            s--;
+            continue;
+        }
+        else if (*s == '\\' && isalnum((unsigned char)s[1]))
+        {
+            int n = isdigit((unsigned char)s[1]) ? s[1] - '0' : toupper((unsigned char)s[1]) - 'A' + 10;
+
+            // leave it if there is no such argument. That is an error, unless
+            // it is skipped by conditional assembly
+            if (n < count)
+            {
+                add_text(&text, args[n], strlen(args[n]));
+                s++;
+                continue;
+            }
+        }
+        add_text(&text, s, 1);
+    }
+
+    set_narg(count);
+    push_macro(macro, text.text);
+}
+
+//---------------------------------------------
+// free the names of files
+//---------------------------------------------
+void cleanup_names()
+{
+    while (names)
+    {
+        Name *next = names->next;
+
+        free(names->text);
+        free(names);
+        names = next;
+    }
+}
+
+//---------------------------------------------
+// free all the macros
+//---------------------------------------------
+void cleanup_macros()
+{
+    while (macros)
+    {
+        Macro *next = macros->next;
+
+        free(macros->name);
+        free(macros->text);
+        free(macros);
+        macros = next;
+    }
+
+    while (macro_call_list)
+    {
+        MacroCall *next = macro_call_list->next;
+
+        free(macro_call_list);
+        macro_call_list = next;
+    }
+}
+
 //------------------------
 // lexical analyzer
 //------------------------
-static int next_token(int after_operand)
+static int next_token(int after_operand, int last_token)
 {
     int c;
 
@@ -2277,6 +2849,7 @@ yylex01:
         while (current_conditional())
         {
             fprintf(stderr, "ERROR: IF without ENDIF in file '%s' line %d\n", CURRENT_FILE, current_conditional()->lineno);
+            show_macro_calls(current_position());
             err_count++;
             conditional_count--;
         }
@@ -2354,8 +2927,36 @@ yylex01:
         case IFNDEF:
             conditional_token(token);
             return token;
+        case MACRO:
+            if (last_token == ID)
+                read_macro(symbols[yylval.symbol].name);
+            else
+                yyerror("MACRO requires a name that is not a reserved word");
+            return token;
+        case ENDM:
+            yyerror("ENDM without MACRO");
+            goto yylex01;
         default:
             return token;
+        }
+
+        // a macro is called where an instruction could be, elsewhere
+        // this is a symbol with the same name
+        if (!CURRENT_NODE.line_used || last_token == ':')
+        {
+            const Macro *macro = find_macro(buf);
+
+            // or a label
+            c = getch();
+            ungetch(c);
+
+            if (macro && c != ':')
+            {
+                CURRENT_NODE.line_used = TRUE;
+                call_macro(macro);
+                last_token = 0;
+                goto yylex01;
+            }
         }
         
         // lookup symbol and return if exists
@@ -2378,23 +2979,34 @@ yylex01:
     // track line numbers
     if (c == '\n')
     {
-        lineno++;
-        CURRENT_LINENO++;
+        next_line();
         CURRENT_NODE.line_used = FALSE;
         goto yylex01;
     }
 
+    if (c == '\\' && CURRENT_NODE.text)
+        yyerror("not enough macro arguments");
+
     // return single character tokens
     return c;
 }
+
+static Position token_position[2];      // of the last token and the one before
+static int reading_token = FALSE;
 
 int yylex()
 {
     // is the last token the end of an operand? Then a '+' or '-' is an
     // operator, otherwise it may be the sign of a number
     static int after_operand = FALSE;
+    static int token = 0;
 
-    int token = next_token(after_operand);
+    reading_token = TRUE;
+    token = next_token(after_operand, token);
+    reading_token = FALSE;
+
+    token_position[1] = token_position[0];
+    token_position[0] = current_position();
 
     CURRENT_NODE.line_used = TRUE;
 
@@ -2414,6 +3026,18 @@ int yylex()
         after_operand = FALSE;
     }
     return token;
+}
+
+//---------------------------------------------
+// where to report an error. The parser may
+// have read the token after the one it is about
+//---------------------------------------------
+Position error_position(int syntax_error)
+{
+    if (reading_token || file_stack_ptr == 0)
+        return current_position();
+
+    return token_position[!syntax_error && yychar != YYEMPTY];
 }
 
 //------------------------
@@ -2567,6 +3191,7 @@ void usage()
 //    puts("-d\tdebug parsing");
     puts("-n\tgenerate linkable object file");
     puts("-i\tget input from stdin");
+    puts("-D name[=value]\tdefine a symbol, as 1 if there is no value");
     puts("-l file\twrite a listing file");
 	puts("-o file\tset output filename");
     puts("-r\tgenerate Verilog rom file");
@@ -2683,6 +3308,8 @@ int main(int argc, char *argv[])
     // cleanup allocated memory
     cleanup_symbols();
     listing_free();
+    cleanup_macros();
+    cleanup_names();
     aout_free(object_file);
 
     // return err count for make/test purposes

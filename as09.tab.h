@@ -214,13 +214,15 @@
      EOL = 430,
      ELSE = 431,
      ENDIF = 432,
-     SETC = 433,
-     CLRC = 434,
-     SETZ = 435,
-     CLRZ = 436,
-     CLRD = 437,
-     ASLD = 438,
-     ASRD = 439
+     ENDM = 433,
+     MACRO = 434,
+     SETC = 435,
+     CLRC = 436,
+     SETZ = 437,
+     CLRZ = 438,
+     CLRD = 439,
+     ASLD = 440,
+     ASRD = 441
    };
 #endif
 /* Tokens.  */
@@ -399,13 +401,15 @@
 #define EOL 430
 #define ELSE 431
 #define ENDIF 432
-#define SETC 433
-#define CLRC 434
-#define SETZ 435
-#define CLRZ 436
-#define CLRD 437
-#define ASLD 438
-#define ASRD 439
+#define ENDM 433
+#define MACRO 434
+#define SETC 435
+#define CLRC 436
+#define SETZ 437
+#define CLRZ 438
+#define CLRD 439
+#define ASLD 440
+#define ASRD 441
 
 
 

@@ -15,7 +15,7 @@ cmake -B build && cmake --build build
 
 - **CMake does not run bison.** It compiles the checked-in `as09.tab.c`. After editing `as09.y`, run `make` (or `bison -d -l as09.y`) and commit the regenerated `as09.tab.c`/`as09.tab.h` too, otherwise CI builds the old parser. The checked-in files were generated with bison 2.3 (the macOS system version); another version causes large diff noise.
 - The grammar has no conflicts. Keep it that way.
-- `make test` and `ctest` run two tests: `test.asm` assembled to Intel hex must match `test.hex`, and `tests/link1.asm` + `tests/link2.asm` assembled to object files and linked must match `tests/linked.txt`, and its `.bin` must match `tests/linked.bin`. The same goes for `tests/sect1.asm` + `tests/sect2.asm`, which use sections and a library, and `tests/sections.bin`, and for `tests/parts1.asm` + `tests/parts2.asm` (high and low bytes) and `tests/parts.hex`. Listings of `tests/listing.asm` (also conditional assembly) and `tests/sect1.asm` must match their `.lst` files.
+- `make test` and `ctest` run two tests: `test.asm` assembled to Intel hex must match `test.hex`, and `tests/link1.asm` + `tests/link2.asm` assembled to object files and linked must match `tests/linked.txt`, and its `.bin` must match `tests/linked.bin`. The same goes for `tests/sect1.asm` + `tests/sect2.asm`, which use sections and a library, and `tests/sections.bin`, and for `tests/parts1.asm` + `tests/parts2.asm` (high and low bytes) and `tests/parts.hex`. Listings of `tests/listing.asm` (also conditional assembly) and `tests/sect1.asm` must match their `.lst` files, as must `tests/macro.asm` (macros and `-D`). The messages for `tests/errors.asm` must match `tests/errors.txt`.
 
 To check a single instruction, assemble a snippet with compact hex output:
 
@@ -46,6 +46,10 @@ Everything is in `as09.y`: globals and the `opcodes[]` table, emit helpers, gram
 **Lexer.** Newlines are not tokens, so statements are not line-delimited (`FCC 'Hi' FCB 0` is valid). A `+` or `-` directly followed by a digit is the sign of a number, unless the previous token ends an operand (see `yylex()`). There is no unary minus for symbols. Symbols and keywords are case-insensitive. A `STRING` token's text is allocated by `getString()` and freed by the grammar action that uses it.
 
 **Conditional assembly.** `ELSE` and `ENDIF` are handled inside `next_token()` and never reach the parser. `IF` lines are grammar rules ending in `EOL`, the only time the lexer returns one. The `EOL` lets bison run the action, which sets `condition_false`, before the next token is read. Keep those rules free of lookahead.
+
+**Macros.** `read_macro()` and `call_macro()` run in the lexer. A call is an identifier that starts a line or follows a label; its arguments are substituted as text, which is pushed on the file stack as a `FileNode` with `text` instead of `fptr`. Definitions follow the Disk EDTASM+ manual (`\0` is the first argument, `\.A` a unique label).
+
+**Error positions.** `yyerror()` uses `error_position()`, which allows for the token the parser has read ahead. Messages printed without it should use a `Position` and `show_macro_calls()`.
 
 **Listing.** Bison has usually read the next token, possibly lines later, when a statement's action runs, so never use the current line number for what a statement generated. `getch()` records the source, `yylloc.first_line` holds the listing line where a token starts, and `end_statement()` attaches the bytes emitted since the last statement to it. Read source characters only with `getch()`/`ungetch()`.
 
