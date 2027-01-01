@@ -2,7 +2,7 @@ TARGET = as09
 DEPS	= as09.h decb.h
 
 .PHONY: all test install clean
-OBJS	= as09.o output.o aout.o hash.o
+OBJS	= as09.o output.o listing.o aout.o hash.o
 CFLAGS	= -I. -g -Wall
 LIBS	= -lm
 YACC 	= bison
@@ -19,7 +19,10 @@ aout2bin: aout2bin.c decb.h output.o aout.o hash.o
 output.o: output.c output.h
 	$(CC) $(CFLAGS) -c -o $@ output.c
 
-as09.tab.c: as09.y as09.h decb.h output.h
+listing.o: listing.c listing.h
+	$(CC) $(CFLAGS) -c -o $@ listing.c
+
+as09.tab.c: as09.y as09.h decb.h output.h listing.h
 	$(YACC) $(YFLAGS) as09.y
 
 as09.o:	as09.tab.c
@@ -66,3 +69,7 @@ test: all
 	diff parts_hex.out tests/parts.hex
 	./aout2bin -s linked.out linked_sv.out
 	diff linked_sv.out tests/linked.sv
+	cd tests && ../as09 -l ../listing_lst.out -o ../listing.out listing.asm
+	diff listing_lst.out tests/listing.lst
+	cd tests && ../as09 -n -l ../sect1_lst.out -o ../sect1.o sect1.asm
+	diff sect1_lst.out tests/sect1.lst

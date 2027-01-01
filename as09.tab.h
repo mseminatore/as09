@@ -208,13 +208,19 @@
      IMPORT = 424,
      EXPORT = 425,
      SECTION = 426,
-     SETC = 427,
-     CLRC = 428,
-     SETZ = 429,
-     CLRZ = 430,
-     CLRD = 431,
-     ASLD = 432,
-     ASRD = 433
+     IF = 427,
+     IFDEF = 428,
+     IFNDEF = 429,
+     EOL = 430,
+     ELSE = 431,
+     ENDIF = 432,
+     SETC = 433,
+     CLRC = 434,
+     SETZ = 435,
+     CLRZ = 436,
+     CLRD = 437,
+     ASLD = 438,
+     ASRD = 439
    };
 #endif
 /* Tokens.  */
@@ -387,13 +393,19 @@
 #define IMPORT 424
 #define EXPORT 425
 #define SECTION 426
-#define SETC 427
-#define CLRC 428
-#define SETZ 429
-#define CLRZ 430
-#define CLRD 431
-#define ASLD 432
-#define ASRD 433
+#define IF 427
+#define IFDEF 428
+#define IFNDEF 429
+#define EOL 430
+#define ELSE 431
+#define ENDIF 432
+#define SETC 433
+#define CLRC 434
+#define SETZ 435
+#define CLRZ 436
+#define CLRD 437
+#define ASLD 438
+#define ASRD 439
 
 
 
@@ -417,3 +429,17 @@ typedef union YYSTYPE
 
 extern YYSTYPE yylval;
 
+#if ! defined YYLTYPE && ! defined YYLTYPE_IS_DECLARED
+typedef struct YYLTYPE
+{
+  int first_line;
+  int first_column;
+  int last_line;
+  int last_column;
+} YYLTYPE;
+# define yyltype YYLTYPE /* obsolescent; will be withdrawn */
+# define YYLTYPE_IS_DECLARED 1
+# define YYLTYPE_IS_TRIVIAL 1
+#endif
+
+extern YYLTYPE yylloc;

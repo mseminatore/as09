@@ -15,7 +15,7 @@ cmake -B build && cmake --build build
 
 - **CMake does not run bison.** It compiles the checked-in `as09.tab.c`. After editing `as09.y`, run `make` (or `bison -d -l as09.y`) and commit the regenerated `as09.tab.c`/`as09.tab.h` too, otherwise CI builds the old parser. The checked-in files were generated with bison 2.3 (the macOS system version); another version causes large diff noise.
 - The grammar has no conflicts. Keep it that way.
-- `make test` and `ctest` run two tests: `test.asm` assembled to Intel hex must match `test.hex`, and `tests/link1.asm` + `tests/link2.asm` assembled to object files and linked must match `tests/linked.txt`, and its `.bin` must match `tests/linked.bin`. The same goes for `tests/sect1.asm` + `tests/sect2.asm`, which use sections and a library, and `tests/sections.bin`, and for `tests/parts1.asm` + `tests/parts2.asm` (high and low bytes) and `tests/parts.hex`.
+- `make test` and `ctest` run two tests: `test.asm` assembled to Intel hex must match `test.hex`, and `tests/link1.asm` + `tests/link2.asm` assembled to object files and linked must match `tests/linked.txt`, and its `.bin` must match `tests/linked.bin`. The same goes for `tests/sect1.asm` + `tests/sect2.asm`, which use sections and a library, and `tests/sections.bin`, and for `tests/parts1.asm` + `tests/parts2.asm` (high and low bytes) and `tests/parts.hex`. Listings of `tests/listing.asm` (also conditional assembly) and `tests/sect1.asm` must match their `.lst` files.
 
 To check a single instruction, assemble a snippet with compact hex output:
 
@@ -29,7 +29,7 @@ When adding instructions, add cases to `test.asm`, verify the new bytes against 
 
 ## Architecture
 
-Everything is in `as09.y`: globals and the `opcodes[]` table, emit helpers, grammar, then (after the second `%%`) the keyword table, option parsing, fixups, symbol table, lexer, other output writers and `main`. `as09.h` has the types and limits, and `decb.h` the Disk BASIC `.bin` header/trailer. The `aout` submodule is the object file library (compiled in directly, not through its own build files) and also contains the linker, `aout/ld`. `aout2bin.c` is a separate program that converts a linked file to `.bin`, hex or Verilog. `output.c` has the hex and Verilog writers, which both programs use.
+Everything is in `as09.y`: globals and the `opcodes[]` table, emit helpers, grammar, then (after the second `%%`) the keyword table, option parsing, fixups, symbol table, lexer, other output writers and `main`. `as09.h` has the types and limits, and `decb.h` the Disk BASIC `.bin` header/trailer. The `aout` submodule is the object file library (compiled in directly, not through its own build files) and also contains the linker, `aout/ld`. `aout2bin.c` is a separate program that converts a linked file to `.bin`, hex or Verilog. `output.c` has the hex and Verilog writers, which both programs use. `listing.c` writes the `-l` listing.
 
 `main` runs `yyparse()`, which emits into `code[]` as it goes, then `apply_fixups()`, then one output writer if there were no errors.
 
@@ -43,7 +43,11 @@ Everything is in `as09.y`: globals and the `opcodes[]` table, emit helpers, gram
 
 **Object output (`-n`).** Each section starts at 0 and `ORG` is an error. `SECTION` switches `code` and `addr` between sections; `code` is NULL in `BSS`. References to this module's addresses go through fixups even when the label is already defined, because they need relocating; `apply_fixups()` turns these and references to `IMPORT`ed symbols into relocations. The high byte of an address in this module is relocated through a generated local symbol such as `.TEXT001B`, because one byte cannot hold the offset and the linker needs all of it. A branch or PC relative operand within one section needs no relocation, but one to another section does. Symbol names are upper-cased, since as09 ignores case and the linker does not.
 
-**Lexer.** Newlines are not tokens, so statements are not line-delimited (`FCC 'Hi' FCB 0` is valid). A `+` or `-` directly followed by a digit is the sign of a number, unless the previous token ends an operand (see `yylex()`). There is no unary minus for symbols. Symbols and keywords are case-insensitive. String literals share the symbol table with identifiers.
+**Lexer.** Newlines are not tokens, so statements are not line-delimited (`FCC 'Hi' FCB 0` is valid). A `+` or `-` directly followed by a digit is the sign of a number, unless the previous token ends an operand (see `yylex()`). There is no unary minus for symbols. Symbols and keywords are case-insensitive. A `STRING` token's text is allocated by `getString()` and freed by the grammar action that uses it.
+
+**Conditional assembly.** `ELSE` and `ENDIF` are handled inside `next_token()` and never reach the parser. `IF` lines are grammar rules ending in `EOL`, the only time the lexer returns one. The `EOL` lets bison run the action, which sets `condition_false`, before the next token is read. Keep those rules free of lookahead.
+
+**Listing.** Bison has usually read the next token, possibly lines later, when a statement's action runs, so never use the current line number for what a statement generated. `getch()` records the source, `yylloc.first_line` holds the listing line where a token starts, and `end_statement()` attaches the bytes emitted since the last statement to it. Read source characters only with `getch()`/`ungetch()`.
 
 ## Adding an instruction
 

@@ -513,6 +513,21 @@ FWDL:
     LDA     BACKL-BACKL-1,X
     FCB     -1,+1,3-1
 
+    ; strings are separate from labels, and keep their case
+    FCC     'StrLabel','A','STRLABEL'
+STRLABEL:
+    FCC     'strlabel'
+
+    ; conditional assembly
+    IF BACKL-BACKL
+    LDA     #1
+    ELSE
+    LDA     #2
+    ENDIF
+    IFDEF NOTDEFINED
+    LDA     #3
+    ENDIF
+
 FWDB EQU $5A
 FWDW EQU $1234
 

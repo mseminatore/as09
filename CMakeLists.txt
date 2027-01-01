@@ -42,7 +42,7 @@ endif()
 
 add_library(aout_lib STATIC aout/aout.c aout/hash/hash.c)
 
-add_executable(as09 as09.tab.c output.c)
+add_executable(as09 as09.tab.c output.c listing.c)
 target_link_libraries(as09 aout_lib)
 
 add_executable(aout2bin aout2bin.c output.c)

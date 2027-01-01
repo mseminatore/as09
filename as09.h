@@ -77,7 +77,18 @@ typedef struct
     int yylineno;
     int column;
     char *filename;    
+    int line_used;          // has there been a token on this line?
+    int listing_line;       // line in the listing, if there is one
+    int listing_eol;        // has its end been read?
 } FileNode;
+
+// conditional assembly block
+typedef struct
+{
+    int file;               // depth of the file it is in
+    int lineno;
+    int has_else;           // has ELSE been found?
+} Conditional;
 
 // opcodes for addressing modes
 typedef struct
@@ -91,8 +102,7 @@ typedef enum
     ST_UNDEF,   // symbol is undefined
     ST_EQU,     // symbol is an EQUate
     ST_SET,     // symbol is a set value
-    ST_LABEL,   // symbol is an address label
-    ST_STRING   // symbol is a string literal
+    ST_LABEL    // symbol is an address label
 } SYMBOL_TYPE;
 
 // fixup types
@@ -179,6 +189,7 @@ Expr expr_part(Expr e, int part);
 int expr_operand(Expr e, FIXUP_TYPE type);
 int expr_byte_operand(Expr e);
 void define_symbol(int symbol, int type, Expr e);
+int is_defined(int symbol);
 void import_symbol(int symbol);
 void export_symbol(int symbol);
 

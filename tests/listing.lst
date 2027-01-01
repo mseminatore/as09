@@ -1,0 +1,62 @@
+listing.asm:
+                             1  ;---------------------------------------------
+                             2  ; listing file, compared with listing.lst by
+                             3  ; link.cmake. Also tests conditional assembly
+                             4  ;---------------------------------------------
+                             5      ORG     $1000
+       =0001                 6  DEBUG   EQU 1
+       =FFFE                 7  COUNT   SET -2
+                             8
+1000   8E100E                9  START:  LDX     #MSG        ; forward reference
+1003   26FE                 10  LOOP:   BNE     LOOP
+                            11      IF DEBUG                ; comment
+1005   8601                 12      LDA     #1
+                            13      IF DEBUG-1
+                            14      LDA     #99
+                            15      IF 0
+                            16      ELSE
+                            17      LDA     #98
+                            18      ENDIF
+                            19      ELSE                    ; nested
+1007   8602                 20      LDA     #2
+                            21      ENDIF
+                            22      ELSE
+                            23      this isn't "assembled
+                            24      ENDIF
+                            25      INCLUDE "listing.inc"   ; the rest of this line comes later
+
+listing.inc:
+                             1  ; included by listing.asm
+                             2      IFDEF DEBUG
+1009   C602                  3      LDB     #2
+                             4      ENDIF
+100B   12                    5      NOP
+
+listing.asm:
+                            26      IFNDEF MISSING
+                            27      COND 0
+                            28      LDA     #4
+                            29      ENDC
+100C   C605                 30      LDB     #5
+                            31      ENDIF
+100E   48656C6C6F207468     32  MSG:    FCC "Hello there, world" FCB 13,0
+1016   6572652C20776F72
+101E   6C640D00
+1022   4C6F6F70414C4F4F     33          FCC 'Loop','A','LOOP'
+102A   50
+102B                        34  BUF:    RMB 20
+103F   100E102B103F         35  TABLE:  FDB MSG, BUF,
+                            36              TABLE
+1045                        37  LAST:
+1045   39                   38      RTS
+                            39  END START
+
+Symbols:
+102B   label   BUF
+FFFE   set     COUNT
+0001   equ     DEBUG
+1045   label   LAST
+1003   label   LOOP
+100E   label   MSG
+1000   label   START
+103F   label   TABLE

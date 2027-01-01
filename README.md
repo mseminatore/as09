@@ -39,7 +39,7 @@ There are some portions of Disk EDTASM+ that are not supported. Specifically:
 
 - Line numbers
 - Save and load commands
-- Conditional compilation
+- Macros
 - Emulation and debugging
 
 And there are some new, more modern, assembler features that are not present in Disk EDTASM+ like:
@@ -62,6 +62,7 @@ CLRC | Clear carry flag, equivalent to ANDCC #$FE
 CLRD | equivalent to CLRA followed by CLRB
 CLRZ | Clear zero flag, equivalent to ANDCC #$FC
 FCZ string | Declares a null terminated string
+IF, IFDEF, IFNDEF, ELSE, ENDIF | Conditional assembly (see below)
 INCLUDE string | Includes file in assembly
 SETC | Set carry flag, equivalent to ORCC #$01
 SETZ | Set zero flag, equivalent to ORCC #$04
@@ -80,6 +81,29 @@ Use `>` for the high byte of an address and `<` for the low byte, as in
 `LDA #>LABEL`. They apply to the whole expression, so `#>LABEL + 1` is the high
 byte of `LABEL + 1`. `LABEL/256` and `LABEL&255` do the same. Without the `#`, as
 in `LDA >LABEL`, they choose extended or direct addressing instead.
+
+## Conditional assembly
+
+Use `IF` to assemble code only when an expression is not zero, and `IFDEF` or
+`IFNDEF` when a symbol is or isn't defined. `ELSE` is optional, and they can be
+nested:
+
+```asm
+DEBUG EQU 1
+
+  IF DEBUG
+  JSR TRACE
+  ELSE
+  NOP
+  ENDIF
+```
+
+The EDTASM+ names `COND` and `ENDC` can be used in place of `IF` and `ENDIF`.
+
+- Each of these must be the first thing on its line, and `ENDIF` must be in the
+  same file as its `IF`.
+- Only symbols defined earlier in the source count, since as09 reads it once.
+- There are no comparison operators. `IF VERSION-2` is true when `VERSION` is not 2.
 
 # Using as09
 
@@ -128,6 +152,25 @@ along with `-o` to name the file. For example
 as09 v0.5.0 - an MC6809 cross-assembler by Mark Seminatore (c) 2024
 as09 assembled 33 bytes, 23 total lines of code to 'hello.bin'
 ```
+
+## Listing files
+
+The `-l` option writes a listing, which shows the address and code for each line of
+the source, followed by the symbols:
+
+```console
+% as09 -l hello.lst -b -o hello.bin hello.asm
+```
+
+```
+1000   8E100E                5  START: LDX #MSG
+1003   26FE                  6  LOOP: BNE LOOP
+```
+
+Values given to symbols are shown as `=0001`. Lines skipped by conditional assembly
+have no address or code. With `-n`, addresses are followed by `T`, `D` or `B` for the
+`TEXT`, `DATA` or `BSS` section and start at 0, because the linker sets the final ones.
+A listing is also written when there are errors, as far as the assembler got.
 
 ## Linking several modules
 
@@ -248,6 +291,7 @@ changes then a code generation error may have been introduced. The tests also
 link the object files from `tests/link1.asm` and `tests/link2.asm`, comparing the
 result to `tests/linked.txt` and `tests/linked.bin`,
 and do the same for programs that use sections, libraries, and high and low bytes of addresses.
+Listing files are compared to `tests/listing.lst` and `tests/sect1.lst`.
 
 The tests can be run via Make or CMake. For makefile usage:
 

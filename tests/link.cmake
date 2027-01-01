@@ -1,8 +1,10 @@
 # Assemble and link two modules, then compare a dump of the result and the
 # .bin file made from it
 
+set(directory ${CMAKE_CURRENT_BINARY_DIR})
+
 function(run)
-    execute_process(COMMAND ${ARGN} RESULT_VARIABLE result OUTPUT_VARIABLE output)
+    execute_process(COMMAND ${ARGN} WORKING_DIRECTORY ${directory} RESULT_VARIABLE result OUTPUT_VARIABLE output)
     if (NOT result EQUAL 0)
         message(FATAL_ERROR "failed (${result}): ${ARGN}\n${output}")
     endif()
@@ -41,3 +43,12 @@ run(${AOUT2BIN} -x parts.out parts.hex)
 run(${CMAKE_COMMAND} -E compare_files parts.hex ${TESTS}/parts.hex)
 run(${AOUT2BIN} -s linked.out linked.sv)
 run(${CMAKE_COMMAND} -E compare_files linked.sv ${TESTS}/linked.sv)
+
+# listing files, which show the source file names as given
+set(build ${directory})
+set(directory ${TESTS})
+run(${AS09} -l ${build}/listing.lst -o ${build}/listing.out listing.asm)
+run(${AS09} -n -l ${build}/sect1.lst -o ${build}/sect1.o sect1.asm)
+set(directory ${build})
+run(${CMAKE_COMMAND} -E compare_files listing.lst ${TESTS}/listing.lst)
+run(${CMAKE_COMMAND} -E compare_files sect1.lst ${TESTS}/sect1.lst)

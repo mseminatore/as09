@@ -17,6 +17,7 @@
 #include "as09.h"
 #include "decb.h"
 #include "output.h"
+#include "listing.h"
 #include "aout/aout.h"
 
 // command line switches
@@ -31,6 +32,7 @@ int g_bHexFile      = FALSE;
 int g_bSymbols      = FALSE;
 int g_bUnreferenced = FALSE;
 int g_bObject       = FALSE;
+const char * g_szListingFilename = NULL;
 
 // parser tracking
 int lineno = 1;
@@ -78,7 +80,21 @@ int pcr_operand_size = 0;           // bytes in known PC relative offset, if any
 int file_stack_ptr = 0;
 FileNode file_nodes[MAX_FILE_STACK];
 
+// conditional assembly blocks that are open
+#define MAX_CONDITIONALS 64
+
+Conditional conditionals[MAX_CONDITIONALS];
+int conditional_count = 0;
+int condition_line = FALSE;         // reading the line of an IF, where EOL is a token
+int condition_false = FALSE;        // skip to ELSE or ENDIF before the next token
+
+// statement being added to the listing
+LISTING_TYPE statement_type = LISTING_CODE;
+int statement_value = 0;
+uint16_t statement_addr = 0;
+
 #define LAST_SYMBOL       symbols[symbol_count - 1]
+#define CURRENT_NODE      file_nodes[file_stack_ptr]
 #define CURRENT_FILE      file_nodes[file_stack_ptr].filename
 #define CURRENT_LINENO    file_nodes[file_stack_ptr].yylineno
 
@@ -191,23 +207,42 @@ void LOG(const char *fmt, ...)
 //-----------------------------------
 // push new input file onto the stack
 //-----------------------------------
-void push_file_stack(const char *filename)
+int push_file(const char *filename, FILE *fptr)
 {
-    if (file_stack_ptr + 1 > MAX_FILE_STACK)
-        yyerror("too many includes!");
-
-    FILE *fptr = fopen(filename, "rt");
     if (!fptr)
-        yyerror("include file not found");
+    {
+        fprintf(stderr, "ERROR: cannot open file '%s'\n", filename);
+        err_count++;
+        return FALSE;
+    }
 
     file_stack_ptr++;
     file_nodes[file_stack_ptr].fptr = fptr;
     file_nodes[file_stack_ptr].filename = strdup(filename);
     file_nodes[file_stack_ptr].yylineno = 1;
     file_nodes[file_stack_ptr].column = 1;
+    file_nodes[file_stack_ptr].line_used = FALSE;
+    file_nodes[file_stack_ptr].listing_line = LISTING_NO_LINE;
+    file_nodes[file_stack_ptr].listing_eol = FALSE;
 
     yyin = fptr;
     LOG("Push '%s' onto parser input stack (depth = %d)\n", filename, file_stack_ptr);
+    return TRUE;
+}
+
+void include_file(const char *filename)
+{
+    if (file_stack_ptr + 1 >= MAX_FILE_STACK)
+    {
+        yyerror("too many includes!");
+        return;
+    }
+
+    FILE *fptr = fopen(filename, "rt");
+    if (!fptr)
+        yyerror("include file not found");
+    else
+        push_file(filename, fptr);
 }
 
 //-----------------------------------
@@ -232,7 +267,24 @@ void pop_file_stack()
 //-----------------------------------
 int getch()
 {
-    return fgetc(yyin);
+    int c = fgetc(yyin);
+
+    if (g_szListingFilename && c != EOF)
+    {
+        FileNode *file = &file_nodes[file_stack_ptr];
+
+        if (file->listing_line == LISTING_NO_LINE || file->listing_eol)
+        {
+            file->listing_line = listing_add_line(file->filename, file->yylineno);
+            file->listing_eol = FALSE;
+        }
+
+        if (c == '\n')
+            file->listing_eol = TRUE;
+        else
+            listing_add_char(file->listing_line, c);
+    }
+    return c;
 }
 
 //-----------------------------------
@@ -240,6 +292,13 @@ int getch()
 //-----------------------------------
 int ungetch(int c)
 {
+    if (g_szListingFilename && c != EOF)
+    {
+        if (c == '\n')
+            file_nodes[file_stack_ptr].listing_eol = FALSE;
+        else
+            listing_remove_char(file_nodes[file_stack_ptr].listing_line);
+    }
     return ungetc(c, yyin);
 }
 
@@ -280,6 +339,7 @@ void reserve(int count)
         yyerror("invalid size");
     else
         addr += count;
+    statement_type = LISTING_ADDRESS;
 }
 
 //----------------------------------------------
@@ -304,6 +364,37 @@ void switch_section(int section)
     current_section = section;
     addr = *section_size(section);
     code = section_code(section);
+    statement_addr = addr;
+}
+
+//----------------------------------------------
+// letter for a section of an object file
+//----------------------------------------------
+char section_letter(int section)
+{
+    if (!g_bObject)
+        return LISTING_NO_SECTION;
+    return section == SYM_TEXT ? 'T' : section == SYM_DATA ? 'D' : section == SYM_BSS ? 'B' : LISTING_NO_SECTION;
+}
+
+//----------------------------------------------
+// add the statement that just ended to the
+// listing, on the line where it started
+//----------------------------------------------
+void end_statement(int line)
+{
+    if (g_szListingFilename && line != LISTING_NO_LINE)
+    {
+        if (statement_type == LISTING_VALUE)
+            listing_add_statement(line, LISTING_VALUE, LISTING_NO_SECTION, statement_value, NULL, 0);
+        else if (statement_type == LISTING_ADDRESS)
+            listing_add_statement(line, LISTING_ADDRESS, section_letter(current_section), statement_addr, NULL, 0);
+        else if (addr != statement_addr)
+            listing_add_statement(line, LISTING_CODE, section_letter(current_section), statement_addr, code, addr - statement_addr);
+    }
+
+    statement_type = LISTING_CODE;
+    statement_addr = addr;
 }
 
 void select_section(const char *name)
@@ -720,6 +811,10 @@ void emit_data_word(Expr e)
     Expr expr;
 }
 
+/* first_line is the line in the listing, if there is one */
+%locations
+%destructor { free($$); } STRING
+
 %nonassoc BYTE_PART
 %right '!' '~'
 %left '&' '|'
@@ -727,7 +822,8 @@ void emit_data_word(Expr e)
 %left '*' '/'
 
 %token EQU INCLUDE SET
-%token <symbol> ID STRING
+%token <symbol> ID
+%token <lexeme> STRING
 %token <ival> CHAR
 %token <ival> ABX ASLA ASLB ASRA ASRB CLRA CLRB COMA COMB CWAI DAA DECA DECB INCA INCB LSLA LSLB LSRA LSRB
 %token <ival> MUL NEGA NEGB NOP ROLA ROLB RORA RORB RTI RTS SEX SWI SWI2 SWI3 SYNC TSTA TSTB TST
@@ -740,12 +836,13 @@ void emit_data_word(Expr e)
 %token <ival> NUMBER A B D X Y U S PC CC DP PCR
 %token <ival> SETDP ORG FCB FDB FCC RMB END FCZ
 %token IMPORT EXPORT SECTION
+%token IF IFDEF IFNDEF EOL
+%token ELSE ENDIF /* handled by the lexer */
 %token <ival> SETC CLRC SETZ CLRZ CLRD ASLD ASRD
 
 %type <ival> register index_register accumulator op8 op16 push_registers push_register
 %type <ival> direct_indexed_extended indexed
 %type <expr> imm8 imm16 byte_expr word_expr part_expr word_or_part
-%type <symbol> strings
 
 %%
 
@@ -758,7 +855,7 @@ end:
     ;
 
 lines:
-    | lines line        { yyerrok; }
+    | lines line        { yyerrok; end_statement(@2.first_line); }
     ;
 
 line: label
@@ -768,7 +865,10 @@ line: label
     | IMPORT imports
     | EXPORT exports
     | SECTION ID        { select_section(symbols[$2].name); }
-    | INCLUDE STRING    { push_file_stack(symbols[$2].name); symbols[$2].refd++;}
+    | INCLUDE STRING    { include_file($2); free($2); }
+    | IF word_expr EOL  { condition_false = expr_const_value($2) == 0; }
+    | IFDEF ID EOL      { condition_false = !is_defined($2); }
+    | IFNDEF ID EOL     { condition_false = is_defined($2); }
     ;
 
 imports: ID             { import_symbol($1); }
@@ -1012,8 +1112,12 @@ instruction: ABX    { emit(0x3A); }
     | RMB word_expr     { reserve(expr_const_value($2)); }
     ;
 
-strings: STRING             { symbols[$$].type = ST_STRING; emit_str(symbols[$$].name); }
-    | strings ',' STRING    { symbols[$3].type = ST_STRING; emit_str(symbols[$3].name); }
+strings: string
+    | strings ',' string
+    ;
+
+string: STRING  { emit_str($1); free($1); }
+    | CHAR      { emit(LOBYTE($1)); }
     ;
 
 bytes: byte_expr               { emit_data_byte($1); }
@@ -1248,6 +1352,13 @@ Tokens tokens[] =
     {"IMPORT", IMPORT},
     {"EXPORT", EXPORT},
     {"SECTION", SECTION},
+    {"IF", IF},
+    {"IFDEF", IFDEF},
+    {"IFNDEF", IFNDEF},
+    {"ELSE", ELSE},
+    {"ENDIF", ENDIF},
+    {"COND", IF},
+    {"ENDC", ENDIF},
 
     { NULL, 0}
 };
@@ -1316,6 +1427,18 @@ int getopt(int n, char *args[])
 			g_szOutputFilename = args[++i];
 			continue;	// the filename is not an option
 		}
+
+        // flag for setting listing file name
+        if (args[i][1] == 'l')
+        {
+            if (!args[i + 1])
+            {
+                fprintf(stderr, "ERROR: -l requires a filename\n");
+                exit(1);
+            }
+            g_szListingFilename = args[++i];
+            continue;	// the filename is not an option
+        }
 
         // flag for taking input from stdio
         if (args[i][1] == 'i')
@@ -1487,9 +1610,21 @@ void define_symbol(int symbol, int type, Expr e)
     else if (e.part != PART_ALL)
         yyerror("part of a relocatable address cannot be assigned to a symbol");
 
+    statement_type = type == ST_LABEL ? LISTING_ADDRESS : LISTING_VALUE;
+    statement_value = e.value;
+
     s->value = e.value;
     s->type = type;
     s->section = e.sym >= 0 ? SYM_NONE : e.sym;
+}
+
+//------------------------
+// is a symbol defined, so far?
+//------------------------
+int is_defined(int symbol)
+{
+    symbols[symbol].refd++;
+    return symbols[symbol].type != ST_UNDEF || symbols[symbol].imported;
 }
 
 //------------------------
@@ -1934,33 +2069,28 @@ int getString(int delim)
     int c;
     char buf[BUF_SIZE], *cptr = buf;
 
-    c = getch();
-
-    while (c != delim && cptr < &buf[sizeof(buf)])
+    while ((c = getch()) != delim)
     {
         if (c == '\n' || c == EOF)
+        {
             yyerror("missing end quote");
+            ungetch(c);
+            break;
+        }
+
+        if (cptr == &buf[sizeof(buf) - 1])
+        {
+            yyerror("string too long");
+            break;
+        }
 
         *cptr++ = backslash(c);
-        c = getch();
     }
     
     *cptr = 0;
 
-    // lookup symbol and return if exists
-    int sym_num = lookup_symbol(buf);
-    if (sym_num != -1)
-    {
-        yylval.symbol = sym_num;
-        LOG("Existing symbol: '%s' (index = %d)\n", buf, sym_num);
-        return STRING;
-    }
-
-    sym_num = add_symbol(buf, lineno);
-
-    yylval.symbol = sym_num;
-    LOG("New symbol: '%s' (index = %d)\n", buf, sym_num);
-
+    // the parser frees this
+    yylval.lexeme = strdup(buf);
     return STRING;
 }
 
@@ -1981,19 +2111,176 @@ int isToken(const char *s)
 }
 
 //------------------------
+// read a word that starts
+// with the given letter
+//------------------------
+static void getWord(int c, char *buf, size_t size)
+{
+    size_t length = 0;
+
+    do {
+        if (length < size - 1)
+            buf[length++] = c;
+    } while ((c = getch()) != EOF && (c == '_' || isalnum(c)));
+
+    // put back the last character!
+    ungetch(c);
+
+    // be sure to null terminate the string
+    buf[length] = 0;
+}
+
+//---------------------------------------------
+// innermost conditional block of this file, if
+// there is one. Blocks can't end in other files
+//---------------------------------------------
+static Conditional *current_conditional(void)
+{
+    if (conditional_count > 0 && conditionals[conditional_count - 1].file == file_stack_ptr)
+        return &conditionals[conditional_count - 1];
+    return NULL;
+}
+
+//---------------------------------------------
+// skip lines until the matching ELSE or ENDIF.
+// These are only found at the start of a line
+//---------------------------------------------
+static void skip_conditional(void)
+{
+    char buf[BUF_SIZE];
+    int depth = 0;
+    int c;
+
+    for (;;)
+    {
+        // the end of the file is handled by the next token
+        skipToEOL();
+        if ((c = getch()) == EOF)
+            return;
+
+        lineno++;
+        CURRENT_LINENO++;
+
+        while ((c = getch()) == ' ' || c == '\t');
+        if (!isalpha(c))
+        {
+            ungetch(c);
+            continue;
+        }
+
+        getWord(c, buf, sizeof(buf));
+        switch (isToken(buf))
+        {
+        case IF:
+        case IFDEF:
+        case IFNDEF:
+            depth++;
+            break;
+        case ELSE:
+            if (depth > 0)
+                break;
+            if (!current_conditional()->has_else)
+            {
+                current_conditional()->has_else = TRUE;
+                return;
+            }
+            yyerror("more than one ELSE");
+            break;
+        case ENDIF:
+            if (depth-- == 0)
+            {
+                conditional_count--;
+                return;
+            }
+            break;
+        }
+    }
+}
+
+//---------------------------------------------
+// handle the start, middle or end of a block
+// that is not being skipped
+//---------------------------------------------
+static void conditional_token(int token)
+{
+    Conditional *block = current_conditional();
+
+    if (CURRENT_NODE.line_used)
+        yyerror("conditional must be at the start of a line");
+
+    if (token == ENDIF)
+    {
+        if (block)
+            conditional_count--;
+        else
+            yyerror("ENDIF without IF");
+    }
+    else if (token == ELSE)
+    {
+        if (!block)
+            yyerror("ELSE without IF");
+        else
+        {
+            if (block->has_else)
+                yyerror("more than one ELSE");
+            block->has_else = TRUE;
+            skip_conditional();
+        }
+    }
+    else
+    {
+        condition_line = TRUE;
+        if (conditional_count >= MAX_CONDITIONALS)
+        {
+            fprintf(stderr, "ERROR: too many nested conditionals in file '%s' line %d\n", CURRENT_FILE, CURRENT_LINENO);
+            exit(1);
+        }
+
+        conditionals[conditional_count].file = file_stack_ptr;
+        conditionals[conditional_count].lineno = CURRENT_LINENO;
+        conditionals[conditional_count].has_else = FALSE;
+        conditional_count++;
+    }
+}
+
+//------------------------
 // lexical analyzer
 //------------------------
 static int next_token(int after_operand)
 {
     int c;
 
+    if (condition_false)
+    {
+        condition_false = FALSE;
+        skip_conditional();
+    }
+
 yylex01:
     // skip leading whitespace
-    while ((c = getch()) == ' ' || c == '\t');
+    while ((c = getch()) == ' ' || c == '\t' || c == '\r');
+
+    // remember where this token starts
+    yylloc.first_line = CURRENT_NODE.listing_line;
+
+    // an IF ends with its line
+    if (condition_line && (c == '\n' || c == EOF))
+    {
+        condition_line = FALSE;
+        ungetch(c);
+        return EOL;
+    }
 
     // see if input is empty
     if (c == EOF)
     {
+        while (current_conditional())
+        {
+            fprintf(stderr, "ERROR: IF without ENDIF in file '%s' line %d\n", CURRENT_FILE, current_conditional()->lineno);
+            err_count++;
+            conditional_count--;
+        }
+
         if (file_stack_ptr > 1)
         {
             pop_file_stack();
@@ -2049,21 +2336,25 @@ yylex01:
     // look for start of a token
     if (isalpha(c)) 
     {
-        char buf[BUF_SIZE], *p = buf;
+        char buf[BUF_SIZE];
 
-        do {
-            *p++ = c;
-        } while ((c=getch()) != EOF && (c == '_' || isalnum(c)));
-        
-        // put back the last character!
-        ungetch(c);
-
-        // be sure to null terminate the string
-        *p = 0;
+        getWord(c, buf, sizeof(buf));
 
         int token = isToken(buf);
-        if (token)
+        switch (token)
         {
+        case FALSE:
+            break;
+        case ELSE:
+        case ENDIF:
+            conditional_token(token);
+            goto yylex01;
+        case IF:
+        case IFDEF:
+        case IFNDEF:
+            conditional_token(token);
+            return token;
+        default:
             return token;
         }
         
@@ -2089,6 +2380,7 @@ yylex01:
     {
         lineno++;
         CURRENT_LINENO++;
+        CURRENT_NODE.line_used = FALSE;
         goto yylex01;
     }
 
@@ -2103,6 +2395,8 @@ int yylex()
     static int after_operand = FALSE;
 
     int token = next_token(after_operand);
+
+    CURRENT_NODE.line_used = TRUE;
 
     switch (token)
     {
@@ -2213,13 +2507,51 @@ void add_object_symbols()
     {
         const Symbol_t *s = &symbols[i];
 
-        if (s->exported && (s->type == ST_UNDEF || s->type == ST_STRING))
+        if (s->exported && s->type == ST_UNDEF)
         {
             fprintf(stderr, "ERROR: exported symbol '%s' is not defined\n", s->name);
             err_count++;
         }
         else if (!s->imported && (s->exported || s->type == ST_LABEL))
             add_object_symbol(s);
+    }
+}
+
+//------------------------
+// write listing and symbols
+//------------------------
+void write_listing()
+{
+    FILE *f = fopen(g_szListingFilename, "wb");
+    if (!f)
+    {
+        fprintf(stderr, "ERROR: cannot open listing file '%s' for writing\n", g_szListingFilename);
+        err_count++;
+        return;
+    }
+
+    listing_write(f, origin_addr);
+
+    // alpha sort symbols
+    qsort(symbols, symbol_count, sizeof(Symbol_t), compare_fn);
+
+    fputs("\nSymbols:\n", f);
+    for (int i = 0; i < symbol_count; i++)
+    {
+        const Symbol_t *s = &symbols[i];
+
+        if (s->imported)
+            fprintf(f, "----   import  %s\n", s->name);
+        else if (s->type != ST_UNDEF)
+            fprintf(f, "%04X%c  %-6s  %s\n", s->value & 0xFFFF, section_letter(s->section),
+                s->type == ST_LABEL ? "label" : s->type == ST_EQU ? "equ" : "set", s->name);
+    }
+
+    int failed = ferror(f);
+    if (fclose(f) != 0 || failed)
+    {
+        fprintf(stderr, "ERROR: failed to write listing file '%s'\n", g_szListingFilename);
+        err_count++;
     }
 }
 
@@ -2235,6 +2567,7 @@ void usage()
 //    puts("-d\tdebug parsing");
     puts("-n\tgenerate linkable object file");
     puts("-i\tget input from stdin");
+    puts("-l file\twrite a listing file");
 	puts("-o file\tset output filename");
     puts("-r\tgenerate Verilog rom file");
     puts("-s\tuse System Verilog");
@@ -2260,9 +2593,17 @@ int main(int argc, char *argv[])
 
 	int iFirstArg = getopt(argc, argv);
 
-    if (yyin != stdin)
+    if (yyin == stdin)
+        push_file("stdin", stdin);
+    else
     {
-        push_file_stack(argv[iFirstArg]);
+        if (!argv[iFirstArg])
+        {
+            fprintf(stderr, "ERROR: no input file\n");
+            return 1;
+        }
+        if (!push_file(argv[iFirstArg], fopen(argv[iFirstArg], "rt")))
+            return 1;
         snprintf(infile, sizeof(infile) - 1, "%s", argv[iFirstArg]);
     }
 
@@ -2325,6 +2666,9 @@ int main(int argc, char *argv[])
 
     fclose(fout);
 
+    if (g_szListingFilename)
+        write_listing();
+
     // report any warnings/errors
     if (warn_count || err_count)
         printf("\n%04d errors, %04d warnings found!\n\n", err_count, warn_count);
@@ -2338,6 +2682,7 @@ int main(int argc, char *argv[])
 
     // cleanup allocated memory
     cleanup_symbols();
+    listing_free();
     aout_free(object_file);
 
     // return err count for make/test purposes

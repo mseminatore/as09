@@ -1,0 +1,45 @@
+sect1.asm:
+                             1  ;---------------------------------------------
+                             2  ; section test, linked with sect2.asm by
+                             3  ; link.cmake
+                             4  ;---------------------------------------------
+                             5      IMPORT COUNT, TABLE, NEXT
+                             6      EXPORT START, BUFFER
+                             7
+0000T                        8  START:
+0000T  8E0001                9      LDX     #BUFFER         ; bss, forward
+0003T  10BE0000             10      LDY     PTR             ; data, forward
+0007T  B60001               11      LDA     TABLE + 1       ; data in other module
+000AT  B70000               12      STA     COUNT           ; bss in other module
+000DT  308DFFFE             13      LEAX    PTR,PCR         ; PC relative to data
+0011T  E6890000             14      LDB     PTR,X
+0015T  17FFFE               15      LBSR    NEXT
+                            16      SECTION DATA
+0000D                       17  PTR:
+0000D  0003000000000000     18      FDB     BUFFER + 2, START, TABLE, PTR, AGAIN
+0008D  0018
+000AD                       19  PTREND:
+000AD  0A                   20      FCB     PTREND - PTR    ; distance is constant
+                            21      SECTION BSS
+0000B                       22      RMB     1
+0001B                       23  BUFFER:
+0001B                       24      RMB     8
+0009B                       25  BUFEND:
+                            26      SECTION TEXT            ; continues after LBSR
+0018T                       27  AGAIN:
+0018T  CC0008               28      LDD     #BUFEND - BUFFER
+001BT  8E0009               29      LDX     #BUFEND         ; bss, backward
+001ET  108E0001             30      LDY     #PTR + 1        ; data, backward
+0022T  16FFDB               31      LBRA    START
+                            32  END START
+
+Symbols:
+0018T  label   AGAIN
+0009B  label   BUFEND
+0001B  label   BUFFER
+----   import  COUNT
+----   import  NEXT
+0000D  label   PTR
+000AD  label   PTREND
+0000T  label   START
+----   import  TABLE
