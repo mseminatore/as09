@@ -1,0 +1,28 @@
+
+Dump of file: linked.out
+
+File Type: STRIPPED EXECUTABLE
+
+A.out File Header
+-----------------
+
+     Magic Number: $10107
+Text Segment size: $006C (108) bytes
+Data Segment size: $0000 (0) bytes
+ BSS Segment size: $0000 (0) bytes
+Symbol Table size: $0006 (6) bytes
+ Text reloc count: $0000 (0) entries
+ Data reloc count: $0000 (0) entries
+ Main Entry Point: $1000
+
+.text segment (hex)
+-------------------
+
+0000: 8E 10 44 10  8E 10 45 BD - 10 5A 17 00  4D 10 27 00 [..D...E..Z..M.'.]
+0010: 49 86 20 81  1F F6 10 57 - 10 BF 10 58  AD 9F A0 02 [I. ....W...X....]
+0020: AD 9F 10 46  EE 9F 10 48 - A6 89 10 44  10 AE 99 10 [...F...H...D....]
+0030: 57 30 8D 00  0F 10 AE 8D - 00 21 8E 10  00 8E 10 3D [W0.......!.....=]
+0040: 26 BE 20 0F  48 49 10 5A - 10 00 10 45  12 34 10 56 [&. .HI.Z...E.4.V]
+0050: 20 01 21 CC  00 02 39 00 - 00 00 8E 10  44 B6 10 57 [ .!...9.....D..W]
+0060: 27 09 BD 10  68 16 FF 98 - 8E 10 69 39  00 00 00 00 ['...h.....i9....]
+

@@ -3,19 +3,20 @@
 ;---------------------------------------------------
 CHARIN  EQU $A000
 CHAROUT EQU $A002
-STRING  FCC 'HELLO WORLD!' FCB 0    ; alternatively could use FCZ "HELLO WORLD!"
 
-START
+STRING:  FCC 'HELLO WORLD!' FCB 0    ; alternatively could use FCZ "HELLO WORLD!"
+
+START:
   LDX #STRING    ; get ptr to string
 
-LOOP
+LOOP:
   LDA ,X+        ; get next character
   BEQ DONE       ; if null terminator then done
 
   JSR [CHAROUT]  ; call ROM routine to print out next char
   BRA LOOP       ; do it again
 
-DONE
+DONE:
   JSR [CHARIN]   ; ROM routine to poll keyboard
   BEQ DONE       ; wait for keypress
   SWI            ; quit

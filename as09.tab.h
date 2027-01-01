@@ -204,13 +204,15 @@
      RMB = 420,
      END = 421,
      FCZ = 422,
-     SETC = 423,
-     CLRC = 424,
-     SETZ = 425,
-     CLRZ = 426,
-     CLRD = 427,
-     ASLD = 428,
-     ASRD = 429
+     IMPORT = 423,
+     EXPORT = 424,
+     SETC = 425,
+     CLRC = 426,
+     SETZ = 427,
+     CLRZ = 428,
+     CLRD = 429,
+     ASLD = 430,
+     ASRD = 431
    };
 #endif
 /* Tokens.  */
@@ -379,13 +381,15 @@
 #define RMB 420
 #define END 421
 #define FCZ 422
-#define SETC 423
-#define CLRC 424
-#define SETZ 425
-#define CLRZ 426
-#define CLRD 427
-#define ASLD 428
-#define ASRD 429
+#define IMPORT 423
+#define EXPORT 424
+#define SETC 425
+#define CLRC 426
+#define SETZ 427
+#define CLRZ 428
+#define CLRD 429
+#define ASLD 430
+#define ASRD 431
 
 
 
@@ -397,6 +401,7 @@ typedef union YYSTYPE
     int ival;
     int symbol;
     char *lexeme;
+    Expr expr;
 }
 /* Line 1529 of yacc.c.  */
 

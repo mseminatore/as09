@@ -7,20 +7,17 @@ as09 is a single-pass MC6809 cross assembler in portable C (Windows, Mac, Linux,
 ## Build and test
 
 ```sh
+git submodule update --init --recursive   # aout is required to build
 make                      # regenerates as09.tab.c if as09.y changed, builds ./as09
 cmake -B build && cmake --build build
 (cd build && ctest)       # what CI runs
 ```
 
 - **CMake does not run bison.** It compiles the checked-in `as09.tab.c`. After editing `as09.y`, run `make` (or `bison -d -l as09.y`) and commit the regenerated `as09.tab.c`/`as09.tab.h` too, otherwise CI builds the old parser. The checked-in files were generated with bison 2.3 (the macOS system version); another version causes large diff noise.
-- Bison reports 14 reduce/reduce conflicts. This is the existing baseline; investigate if the number changes.
-- `make test` runs `as09` from `PATH`, not `./as09`. It only tests your build if `make install` has symlinked `/usr/local/bin/as09` to this checkout. To test the local binary directly:
+- The grammar has no conflicts. Keep it that way.
+- `make test` and `ctest` run two tests: `test.asm` assembled to Intel hex must match `test.hex`, and `tests/link1.asm` + `tests/link2.asm` assembled to object files and linked must match `tests/linked.txt`.
 
-```sh
-./as09 -x test.asm && diff a.out test.hex
-```
-
-There is one regression test: `test.asm` assembled to Intel hex must match `test.hex`. To check a single instruction, assemble a snippet with compact hex output:
+To check a single instruction, assemble a snippet with compact hex output:
 
 ```sh
 printf 'LDA #1\nEND\n' | ./as09 -i -c -o /tmp/q.out && cat /tmp/q.out    # 8601
@@ -32,7 +29,7 @@ When adding instructions, add cases to `test.asm`, verify the new bytes against 
 
 ## Architecture
 
-Everything is in `as09.y`: globals and the `opcodes[]` table, emit helpers, grammar, then (after the second `%%`) the keyword table, option parsing, fixups, symbol table, lexer, output writers and `main`. `as09.h` has the types and limits, and `decb.h` the Disk BASIC `.bin` header/trailer. The `aout` submodule (object file library) is not built or referenced yet; object file output is planned.
+Everything is in `as09.y`: globals and the `opcodes[]` table, emit helpers, grammar, then (after the second `%%`) the keyword table, option parsing, fixups, symbol table, lexer, output writers and `main`. `as09.h` has the types and limits, and `decb.h` the Disk BASIC `.bin` header/trailer. The `aout` submodule is the object file library (compiled in directly, not through its own build files) and also contains the linker, `aout/ld`.
 
 `main` runs `yyparse()`, which emits into `code[]` as it goes, then `apply_fixups()`, then one output writer if there were no errors.
 
@@ -40,9 +37,11 @@ Everything is in `as09.y`: globals and the `opcodes[]` table, emit helpers, gram
 
 **Operand emission order.** Bison reduces the operand before the instruction's action runs, so operand rules queue bytes with `emit_buf()` and return an `ADDRESS_MODE_TYPE`. The instruction action then calls `emit(opcodes[OP_xxx].ops[mode])` followed by `write_inb()` to flush the operand.
 
-**Fixups.** When an undefined symbol is referenced, `imm8`/`imm16` record a fixup at `addr + 1`, assuming a one-byte opcode, and set `fixup_pending_index`. Anything with a different layout must correct it with `adjust_fixup()`: instructions with a `0x10`/`0x11` prefix add 1, `FCB`/`FDB` subtract 1 (and clear `fixup_pending_index` after each list item), and branches change the type to `REL8`/`REL16`. Omitting this silently patches the wrong byte.
+**Expressions.** An `Expr` is a value plus the symbol it is relative to: `SYM_NONE` for a constant, a symbol index if that symbol is not defined yet, or `SYM_TEXT` for an address in this module (object output only). Only symbol ± constant and the difference of two addresses with the same base are allowed on non-constants. Rules that need a known value use `expr_const_value()`.
 
-**Forward reference limits.** The undefined value is `SA_UNDEF` (-1), and expressions containing one are rejected. Indexed offsets use `const_expr`, which accepts only already-defined `EQU`/`SET` symbols. Forward references always use extended addressing, never direct page.
+**Fixups.** `expr_operand()` returns the value to emit, and for a non-constant records a fixup at `addr + 1`, assuming a one-byte opcode, and sets `fixup_pending_index`. Anything with a different layout must correct it: instructions with a `0x10`/`0x11` prefix call `prefixed_operand()` after `write_inb()`, operands with a postbyte add 1 with `adjust_fixup()`, data directives subtract 1, and branches change the type to `REL8`/`REL16`. Omitting this silently patches the wrong byte. Operands with fixups always use the 16-bit form (extended addressing, never direct page).
+
+**Object output (`-n`).** Code starts at 0 and `ORG` is an error. References to this module's addresses go through fixups even when the label is already defined, because they need relocating; `apply_fixups()` turns these and references to `IMPORT`ed symbols into relocations. Only a text segment is generated. Symbol names are upper-cased, since as09 ignores case and the linker does not.
 
 **Lexer.** Newlines are not tokens, so statements are not line-delimited (`FCC 'Hi' FCB 0` is valid). A `+` or `-` directly followed by a digit is lexed as part of a number, so `K+1` is a syntax error and `K + 1` works. Symbols and keywords are case-insensitive. String literals share the symbol table with identifiers.
 

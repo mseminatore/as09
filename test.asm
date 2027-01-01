@@ -479,6 +479,25 @@ LBRANCH:
     FDB     FWDW,1,FWDW
     NOP
 
+    ; operands with forward references
+    LDA     [FWDW]
+    LDY     [FWDW + 1]
+    LDX     #FWDW + 1
+    LDA     FWDW,X
+    LDY     [FWDW,Y]
+    LEAX    FWDL,PCR
+    LDY     FWDL,PCR
+
+BACKL:
+    ; operands with backward references
+    LDA     BACKL + 1
+    LDA     FWDB,X
+    LEAX    BACKL,PCR
+    LDY     BACKL,PCR
+    LDY     [$1234,PCR]
+FWDL:
+    NOP
+
 FWDB EQU $5A
 FWDW EQU $1234
 

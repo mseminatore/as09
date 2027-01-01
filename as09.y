@@ -16,6 +16,7 @@
 #include <assert.h>
 #include "as09.h"
 #include "decb.h"
+#include "aout/aout.h"
 
 // command line switches
 const char * g_szOutputFilename = "a.out";
@@ -28,6 +29,7 @@ int g_bCompactFile  = FALSE;
 int g_bHexFile      = FALSE;
 int g_bSymbols      = FALSE;
 int g_bUnreferenced = FALSE;
+int g_bObject       = FALSE;
 
 // parser tracking
 int lineno = 1;
@@ -54,9 +56,13 @@ Fixup_t fixups[MAX_FIXUPS];         // list of address fixups
 int fixup_count = 0;                // count of address fixups
 int fixup_pending_index = FP_NONE;  // index of currently pending fixup 
 
+// object file being generated, if any
+aout_object_file_t *object_file = NULL;
+
 // instruction buffer
 uint8_t inst_buf[INB_SIZE];
 int inst_ptr = 0;
+int pcr_operand_size = 0;           // bytes in known PC relative offset, if any
 
 // file descriptor stack
 #define MAX_FILE_STACK 50
@@ -459,54 +465,6 @@ void accumulator_offset_indirect(int accumulator, int index_reg)
 }
 
 //----------------------------------------------------
-// compute postbyte for PC relative direct addressing
-//----------------------------------------------------
-void pcr_direct(int16_t num)
-{
-    int16_t offset = num - (addr + origin_addr + 3);
-
-    if (offset >= -128 && offset <= 127)
-    {
-        // compute 8-bit signed value
-        char byte_offset = offset & 0x7F;
-        if (offset < 0)
-            byte_offset |= 0x80;
-
-        emit_buf(0x8C);
-        emit_buf(byte_offset);
-    }
-    else
-    {
-        emit_buf(0x8D);
-        emit_buf_word(offset - 1);
-    }
-}
-
-//------------------------------------------------------
-// compute postbyte for PC relative indirect addressing
-//------------------------------------------------------
-void pcr_indirect(int16_t num)
-{
-    int16_t offset = num - (addr + origin_addr + 3);
-
-    if (offset >= -128 && offset <= 127)
-    {
-        // compute 8-bit signed value
-        char byte_offset = offset & 0x7F;
-        if (offset < 0)
-            byte_offset |= 0x80;
-
-        emit_buf(0x9C);
-        emit_buf(byte_offset);
-    }
-    else
-    {
-        emit_buf(0x9D);
-        emit_buf_word(offset - 1);
-    }
-}
-
-//----------------------------------------------------
 // alter the type of fixup and potentially adjust addr
 //----------------------------------------------------
 void adjust_fixup(FIXUP_TYPE fixup_type, int adjustment)
@@ -523,10 +481,87 @@ void adjust_fixup(FIXUP_TYPE fixup_type, int adjustment)
 }
 
 //----------------------------------------------------
+// compute postbyte for offset from index register
+//----------------------------------------------------
+void index_offset(Expr e, int index_reg, int indirect)
+{
+    if (e.sym != SYM_NONE)
+    {
+        // not known yet, so allow for any offset
+        emit_buf((indirect ? 0x99 : 0x89) | (index_reg << 5));
+        emit_buf_word(expr_operand(e, FIXUP_IMM16));
+        adjust_fixup(FIXUP_NOCHANGE, 1);
+    }
+    else if (indirect)
+        constant_offset_indirect(e.value, index_reg);
+    else
+        constant_offset_direct(e.value, index_reg);
+}
+
+//----------------------------------------------------
+// compute postbyte for PC relative addressing
+//----------------------------------------------------
+void pcr_offset(Expr e, int indirect)
+{
+    if (e.sym != SYM_NONE)
+    {
+        emit_buf(indirect ? 0x9D : 0x8D);
+        emit_buf_word(expr_operand(e, FIXUP_REL16));
+        adjust_fixup(FIXUP_NOCHANGE, 1);
+        return;
+    }
+
+    if (g_bObject)
+    {
+        yyerror("PC relative reference to an absolute address in object file");
+        return;
+    }
+
+    int16_t offset = e.value - (addr + origin_addr + 3);
+
+    // leave room for prefixed_operand() to subtract one
+    if (offset > -128 && offset <= 127)
+    {
+        emit_buf(indirect ? 0x9C : 0x8C);
+        emit_buf(LOBYTE(offset));
+        pcr_operand_size = 1;
+    }
+    else
+    {
+        emit_buf(indirect ? 0x9D : 0x8D);
+        emit_buf_word(offset - 1);
+        pcr_operand_size = 2;
+    }
+}
+
+//----------------------------------------------------
+// operands assume a one byte opcode, so correct the
+// one just written if the opcode had a prefix byte
+//----------------------------------------------------
+void prefixed_operand(void)
+{
+    adjust_fixup(FIXUP_NOCHANGE, 1);
+
+    // the PC is one further on
+    if (pcr_operand_size == 1)
+        code[addr - 1]--;
+    else if (pcr_operand_size == 2 && code[addr - 1]-- == 0)
+        code[addr - 2]--;
+}
+
+//----------------------------------------------------
 // compute relative branch offset
 //----------------------------------------------------
-void rel_branch(BRANCH_TYPE branch_dist, int op, int dest_addr)
+void rel_branch(BRANCH_TYPE branch_dist, int op, Expr dest)
 {
+    if (g_bObject && dest.sym == SYM_NONE)
+    {
+        yyerror("branch to an absolute address in object file");
+        return;
+    }
+
+    // code in this module keeps its distance, so only an undefined symbol needs a fixup
+    int dest_addr = dest.sym == SYM_TEXT ? dest.value : expr_operand(dest, FIXUP_IMM16);
     int rel_offset = dest_addr - (addr + origin_addr);
 
     if (branch_dist == BR_SHORT)
@@ -578,6 +613,32 @@ void rel_branch(BRANCH_TYPE branch_dist, int op, int dest_addr)
     }
 }
 
+//----------------------------------------------------
+// emit a data byte, fixups assume an opcode comes first
+//----------------------------------------------------
+void emit_data_byte(Expr e)
+{
+    int value = expr_operand(e, FIXUP_IMM8);
+    if (value > 255)
+        yyerror("byte value expected");
+
+    adjust_fixup(FIXUP_NOCHANGE, -1);
+    fixup_pending_index = FP_NONE;
+    emit(LOBYTE(value));
+}
+
+//----------------------------------------------------
+// emit a data word, fixups assume an opcode comes first
+//----------------------------------------------------
+void emit_data_word(Expr e)
+{
+    int value = expr_operand(e, FIXUP_IMM16);
+
+    adjust_fixup(FIXUP_NOCHANGE, -1);
+    fixup_pending_index = FP_NONE;
+    emit_word(value);
+}
+
 %}
 
 %union 
@@ -585,6 +646,7 @@ void rel_branch(BRANCH_TYPE branch_dist, int op, int dest_addr)
     int ival;
     int symbol;
     char *lexeme;
+    Expr expr;
 }
 
 %right '!' '~'
@@ -605,10 +667,12 @@ void rel_branch(BRANCH_TYPE branch_dist, int op, int dest_addr)
 %token <ival> SBCA SBCB ROL ROR STA STB STD STX STY STS STU SUBA SUBB SUBD
 %token <ival> NUMBER A B D X Y U S PC CC DP PCR
 %token <ival> SETDP ORG FCB FDB FCC RMB END FCZ
+%token IMPORT EXPORT
 %token <ival> SETC CLRC SETZ CLRZ CLRD ASLD ASRD
 
-%type <ival> register index_register accumulator imm8 imm16 op8 op16 push_registers push_register
-%type <ival> direct_indexed_extended indexed words bytes byte_expr word_expr const_expr
+%type <ival> register index_register accumulator op8 op16 push_registers push_register
+%type <ival> direct_indexed_extended indexed
+%type <expr> imm8 imm16 byte_expr word_expr
 %type <symbol> strings
 
 %%
@@ -626,78 +690,76 @@ lines:
     ;
 
 line: label
-    | instruction       { fixup_pending_index = FP_NONE; }
-    | ID EQU word_expr  { if (symbols[$1].type != ST_UNDEF) yyerror("equate already defined"); symbols[$1].value = $3; symbols[$1].type = ST_EQU; }
-    | ID SET word_expr  { symbols[$1].value = $3; symbols[$1].type = ST_SET; }
+    | instruction       { fixup_pending_index = FP_NONE; pcr_operand_size = 0; }
+    | ID EQU word_expr  { define_symbol($1, ST_EQU, $3); }
+    | ID SET word_expr  { define_symbol($1, ST_SET, $3); }
+    | IMPORT imports
+    | EXPORT exports
     | INCLUDE STRING    { push_file_stack(symbols[$2].name); symbols[$2].refd++;}
     ;
 
-label: ID ':'   { if (symbols[$1].type != ST_UNDEF) yyerror("label already defined"); symbols[$1].value = origin_addr + addr; symbols[$1].type = ST_LABEL; }
+imports: ID             { import_symbol($1); }
+    | imports ',' ID    { import_symbol($3); }
+    ;
+
+exports: ID             { export_symbol($1); }
+    | exports ',' ID    { export_symbol($3); }
+    ;
+
+label: ID ':'   { define_symbol($1, ST_LABEL, expr_here()); }
     ;
 
 byte_expr: imm8
-    | byte_expr '+' byte_expr   { if ($1 == SA_UNDEF || $3 == SA_UNDEF) yyerror("cannot eval expr on forward refs"); $$ = $1 + $3; }
-    | byte_expr '-' byte_expr   { if ($1 == SA_UNDEF || $3 == SA_UNDEF) yyerror("cannot eval expr on forward refs"); $$ = $1 - $3; }
-    | byte_expr '*' byte_expr   { if ($1 == SA_UNDEF || $3 == SA_UNDEF) yyerror("cannot eval expr on forward refs"); $$ = $1 * $3; }
-    | byte_expr '/' byte_expr   { if ($1 == SA_UNDEF || $3 == SA_UNDEF) yyerror("cannot eval expr on forward refs"); $$ = $1 / $3; }
-    | byte_expr '&' byte_expr   { if ($1 == SA_UNDEF || $3 == SA_UNDEF) yyerror("cannot eval expr on forward refs"); $$ = $1 & $3; }
-    | byte_expr '|' byte_expr   { if ($1 == SA_UNDEF || $3 == SA_UNDEF) yyerror("cannot eval expr on forward refs"); $$ = $1 | $3; }
-    | '~' byte_expr             { if ($2 == SA_UNDEF) yyerror("cannot eval expr on forward refs"); $$ = ~$2;}
-    | '(' byte_expr ')'         { if ($2 == SA_UNDEF) yyerror("cannot eval expr on forward refs"); $$ = $2; }
+    | byte_expr '+' byte_expr   { $$ = expr_binary($1, '+', $3); }
+    | byte_expr '-' byte_expr   { $$ = expr_binary($1, '-', $3); }
+    | byte_expr '*' byte_expr   { $$ = expr_binary($1, '*', $3); }
+    | byte_expr '/' byte_expr   { $$ = expr_binary($1, '/', $3); }
+    | byte_expr '&' byte_expr   { $$ = expr_binary($1, '&', $3); }
+    | byte_expr '|' byte_expr   { $$ = expr_binary($1, '|', $3); }
+    | '~' byte_expr             { $$ = expr_not($2); }
+    | '(' byte_expr ')'         { $$ = $2; }
     ;
 
 word_expr: imm16
-    | '*'                       { $$ = addr + origin_addr; }
-    | word_expr '+' word_expr   { if ($1 == SA_UNDEF || $3 == SA_UNDEF) yyerror("cannot eval expr on forward refs"); $$ = $1 + $3; }
-    | word_expr '-' word_expr   { if ($1 == SA_UNDEF || $3 == SA_UNDEF) yyerror("cannot eval expr on forward refs"); $$ = $1 - $3; }
-    | word_expr '*' word_expr   { if ($1 == SA_UNDEF || $3 == SA_UNDEF) yyerror("cannot eval expr on forward refs"); $$ = $1 * $3; }
-    | word_expr '/' word_expr   { if ($1 == SA_UNDEF || $3 == SA_UNDEF) yyerror("cannot eval expr on forward refs"); $$ = $1 / $3; }
-    | word_expr '&' word_expr   { if ($1 == SA_UNDEF || $3 == SA_UNDEF) yyerror("cannot eval expr on forward refs"); $$ = $1 & $3; }
-    | word_expr '|' word_expr   { if ($1 == SA_UNDEF || $3 == SA_UNDEF) yyerror("cannot eval expr on forward refs"); $$ = $1 | $3; }
-    | '~' word_expr             { if ($2 == SA_UNDEF) yyerror("cannot eval expr on forward refs"); $$ = ~$2;}
-    | '(' word_expr ')'         { if ($2 == SA_UNDEF) yyerror("cannot eval expr on forward refs");$$ = $2; }
+    | '*'                       { $$ = expr_here(); }
+    | word_expr '+' word_expr   { $$ = expr_binary($1, '+', $3); }
+    | word_expr '-' word_expr   { $$ = expr_binary($1, '-', $3); }
+    | word_expr '*' word_expr   { $$ = expr_binary($1, '*', $3); }
+    | word_expr '/' word_expr   { $$ = expr_binary($1, '/', $3); }
+    | word_expr '&' word_expr   { $$ = expr_binary($1, '&', $3); }
+    | word_expr '|' word_expr   { $$ = expr_binary($1, '|', $3); }
+    | '~' word_expr             { $$ = expr_not($2); }
+    | '(' word_expr ')'         { $$ = $2; }
     ;
 
-const_expr: NUMBER
-    | ID                            { if (symbols[$1].type != ST_EQU && symbols[$1].type != ST_SET) yyerror("non const in const expr"); $$ = symbols[$1].value; symbols[$1].refd++;}
-    | const_expr '+' const_expr     { $$ = $1 + $3; }
-    | const_expr '-' const_expr     { $$ = $1 - $3; }
-    | const_expr '*' const_expr     { $$ = $1 * $3; }
-    | const_expr '/' const_expr     { $$ = $1 / $3; }
-    | const_expr '&' const_expr     { $$ = $1 & $3; }
-    | const_expr '|' const_expr     { $$ = $1 | $3; }
-    | '~' const_expr                { $$ = ~$2; }
-    | '(' const_expr ')'            { $$ = $2; }
+imm8: NUMBER    { if (HIBYTE($1) && ($1 < -128 || $1 > 127)) yyerror("byte value expected"); $$ = expr_const(LOBYTE($1)); }
+    | CHAR      { $$ = expr_const($1); }
+    | ID        { $$ = expr_symbol($1); }
     ;
 
-imm8: NUMBER    { if (HIBYTE($1) && ($1 < -128 || $1 > 127)) yyerror("byte value expected"); $$ = LOBYTE($1); }
-    | CHAR
-    | ID        { if (symbols[$1].type == ST_UNDEF) { fixup_pending_index = add_fixup($1, addr + 1, FIXUP_IMM8); $$ = SA_UNDEF; } else $$ = symbols[$1].value; symbols[$1].refd++;}
+imm16: NUMBER   { $$ = expr_const($1); }
+    | ID        { $$ = expr_symbol($1); }
     ;
 
-imm16: NUMBER
-    | ID        { if (symbols[$1].type == ST_UNDEF) { fixup_pending_index = add_fixup($1, addr + 1, FIXUP_IMM16); $$ = SA_UNDEF; } else $$ = symbols[$1].value; symbols[$1].refd++;}
-    ;
-
-op8: '#' byte_expr                      { emit_buf($2); $$ = AM_IMM; }
+op8: '#' byte_expr                      { emit_buf(expr_operand($2, FIXUP_IMM8)); $$ = AM_IMM; }
     | direct_indexed_extended
     ;
 
-op16: '#' word_expr                     { emit_buf_word($2); $$ = AM_IMM; }
+op16: '#' word_expr                     { emit_buf_word(expr_operand($2, FIXUP_IMM16)); $$ = AM_IMM; }
     | direct_indexed_extended
     ;
 
-direct_indexed_extended: word_expr      { if (SA_UNDEF != $1 && direct_page_addr == HIBYTE($1)) { emit_buf(LOBYTE($1)); $$ = AM_DIRECT; } else { emit_buf_word($1); $$ = AM_EXTENDED; } }
-    | '>' word_expr                     { emit_buf_word($2); $$ = AM_EXTENDED; }
-    | '<' word_expr                     { if (HIBYTE($2) == direct_page_addr) { emit_buf(LOBYTE($2)); $$ = AM_DIRECT; } else yyerror("Direct page mismatch"); }
-    | '[' word_expr ']'                 { emit_buf(0x9F); emit_buf_word($2); adjust_fixup(FIXUP_IMM16, 2); $$ = AM_INDEXED; }
+direct_indexed_extended: word_expr      { if ($1.sym == SYM_NONE && direct_page_addr == HIBYTE($1.value)) { emit_buf(LOBYTE($1.value)); $$ = AM_DIRECT; } else { emit_buf_word(expr_operand($1, FIXUP_IMM16)); $$ = AM_EXTENDED; } }
+    | '>' word_expr                     { emit_buf_word(expr_operand($2, FIXUP_IMM16)); $$ = AM_EXTENDED; }
+    | '<' word_expr                     { $$ = AM_DIRECT; if ($2.sym == SYM_NONE && HIBYTE($2.value) == direct_page_addr) emit_buf(LOBYTE($2.value)); else yyerror("Direct page mismatch"); }
+    | '[' word_expr ']'                 { emit_buf(0x9F); emit_buf_word(expr_operand($2, FIXUP_IMM16)); adjust_fixup(FIXUP_NOCHANGE, 1); $$ = AM_INDEXED; }
     | indexed
     ;
 
 indexed: ',' index_register                 { emit_buf(0x84 | ($2 << 5)); $$ = AM_INDEXED; }
     | '[' ',' index_register ']'            { emit_buf(0x94 | ($3 << 5)); $$ = AM_INDEXED; }
-    | const_expr ',' index_register             { constant_offset_direct($1, $3); $$ = AM_INDEXED; }
-    | '[' const_expr ',' index_register ']'     { constant_offset_indirect($2, $4); $$ = AM_INDEXED; }
+    | word_expr ',' index_register              { index_offset($1, $3, FALSE); $$ = AM_INDEXED; }
+    | '[' word_expr ',' index_register ']'      { index_offset($2, $4, TRUE); $$ = AM_INDEXED; }
     | accumulator ',' index_register        { accumulator_offset_direct($1, $3); $$ = AM_INDEXED; }
     | '[' accumulator ',' index_register ']'    { accumulator_offset_indirect($2, $4); $$ = AM_INDEXED; }
     | ',' index_register '+'                { emit_buf(0x80 | ($2 << 5)); $$ = AM_INDEXED; }
@@ -706,8 +768,8 @@ indexed: ',' index_register                 { emit_buf(0x84 | ($2 << 5)); $$ = A
     | ',' '-' '-' index_register            { emit_buf(0x83 | ($4 << 5)); $$ = AM_INDEXED; }
     | '[' ',' '-' '-' index_register ']'    { emit_buf(0x93 | ($5 << 5)); $$ = AM_INDEXED; }
     | '[' ',' index_register '+' '+' ']'    { emit_buf(0x91 | ($3 << 5)); $$ = AM_INDEXED; }
-    | const_expr ',' PCR                        { pcr_direct($1); $$ = AM_INDEXED; }
-    | '[' const_expr ',' PCR ']'                { pcr_indirect($2); $$ = AM_INDEXED; }
+    | word_expr ',' PCR                         { pcr_offset($1, FALSE); $$ = AM_INDEXED; }
+    | '[' word_expr ',' PCR ']'                 { pcr_offset($2, TRUE); $$ = AM_INDEXED; }
     ;
 
 instruction: ABX    { emit(0x3A); }
@@ -756,7 +818,7 @@ instruction: ABX    { emit(0x3A); }
     | ADDD op16 { emit(opcodes[OP_ADDD].ops[$2]); write_inb(); }
     | ANDA op8  { emit(opcodes[OP_ANDA].ops[$2]); write_inb(); }
     | ANDB op8  { emit(opcodes[OP_ANDB].ops[$2]); write_inb(); }
-    | ANDCC '#' byte_expr { emit(0x1C); emit(LOBYTE($3)); }
+    | ANDCC '#' byte_expr { int v = expr_operand($3, FIXUP_IMM8); emit(0x1C); emit(LOBYTE(v)); }
     | CLRC      { emit(0x1C); emit(0xFE); }
     | CLRZ      { emit(0x1C); emit(0xFB); }
     | ASL direct_indexed_extended   { emit(opcodes[OP_ASL].ops[$2]); write_inb(); }
@@ -785,11 +847,11 @@ instruction: ABX    { emit(0x3A); }
     | CLR direct_indexed_extended   { emit(opcodes[OP_CLR].ops[$2]); write_inb(); }
     | CMPA op8  { emit(opcodes[OP_CMPA].ops[$2]); write_inb(); }
     | CMPB op8  { emit(opcodes[OP_CMPB].ops[$2]); write_inb(); }
-    | CMPD op16 { emit(0x10); emit(opcodes[OP_CMPD].ops[$2]); write_inb(); adjust_fixup(FIXUP_NOCHANGE, 1); }
-    | CMPS op16 { emit(0x11); emit(opcodes[OP_CMPS].ops[$2]); write_inb(); adjust_fixup(FIXUP_NOCHANGE, 1); }
-    | CMPU op16 { emit(0x11); emit(opcodes[OP_CMPD].ops[$2]); write_inb(); adjust_fixup(FIXUP_NOCHANGE, 1); }
+    | CMPD op16 { emit(0x10); emit(opcodes[OP_CMPD].ops[$2]); write_inb(); prefixed_operand(); }
+    | CMPS op16 { emit(0x11); emit(opcodes[OP_CMPS].ops[$2]); write_inb(); prefixed_operand(); }
+    | CMPU op16 { emit(0x11); emit(opcodes[OP_CMPD].ops[$2]); write_inb(); prefixed_operand(); }
     | CMPX op16 { emit(opcodes[OP_CMPS].ops[$2]); write_inb(); }
-    | CMPY op16 { emit(0x10); emit(opcodes[OP_CMPS].ops[$2]); write_inb(); adjust_fixup(FIXUP_NOCHANGE, 1); }
+    | CMPY op16 { emit(0x10); emit(opcodes[OP_CMPS].ops[$2]); write_inb(); prefixed_operand(); }
     | COM direct_indexed_extended   { emit(opcodes[OP_COM].ops[$2]); write_inb(); }
     | CWAI op8  { emit(0x3C); write_inb(); }
     | DEC direct_indexed_extended   { emit(opcodes[OP_DEC].ops[$2]); write_inb(); }
@@ -822,9 +884,9 @@ instruction: ABX    { emit(0x3A); }
     | LDB op8       { emit(opcodes[OP_LDB].ops[$2]); write_inb(); }
     | LDD op16      { emit(opcodes[OP_LDD].ops[$2]); write_inb(); }
     | LDU op16      { emit(opcodes[OP_LDU].ops[$2]); write_inb(); }
-    | LDS op16      { emit(0x10); emit(opcodes[OP_LDU].ops[$2]); write_inb(); adjust_fixup(FIXUP_NOCHANGE, 1);}
+    | LDS op16      { emit(0x10); emit(opcodes[OP_LDU].ops[$2]); write_inb(); prefixed_operand();}
     | LDX op16      { emit(opcodes[OP_LDX].ops[$2]); write_inb(); }
-    | LDY op16      { emit(0x10); emit(opcodes[OP_LDX].ops[$2]); write_inb(); adjust_fixup(FIXUP_NOCHANGE, 1); }
+    | LDY op16      { emit(0x10); emit(opcodes[OP_LDX].ops[$2]); write_inb(); prefixed_operand(); }
     | LEAX indexed  { emit(opcodes[OP_LEAX].ops[$2]); write_inb(); }
     | LEAY indexed  { emit(opcodes[OP_LEAY].ops[$2]); write_inb(); }
     | LEAS indexed  { emit(opcodes[OP_LEAS].ops[$2]); write_inb(); }
@@ -834,7 +896,7 @@ instruction: ABX    { emit(0x3A); }
     | NEG direct_indexed_extended   { emit(opcodes[OP_NEG].ops[$2]); write_inb(); }
     | ORA op8                       { emit(opcodes[OP_ORA].ops[$2]); write_inb(); }
     | ORB op8                       { emit(opcodes[OP_ORB].ops[$2]); write_inb(); }
-    | ORCC '#' byte_expr            { emit(0x1A); emit(LOBYTE($3)); }
+    | ORCC '#' byte_expr            { int v = expr_operand($3, FIXUP_IMM8); emit(0x1A); emit(LOBYTE(v)); }
     | SETZ                          { emit(0x1A); emit(4); }
     | SETC                          { emit(0x1A); emit(1); }
     | PSHS push_registers           { emit(0x34); emit($2); }
@@ -848,35 +910,35 @@ instruction: ABX    { emit(0x3A); }
     | STA direct_indexed_extended   { emit(opcodes[OP_STA].ops[$2]); write_inb(); }
     | STB direct_indexed_extended   { emit(opcodes[OP_STB].ops[$2]); write_inb(); }
     | STD direct_indexed_extended   { emit(opcodes[OP_STD].ops[$2]); write_inb(); }
-    | STS direct_indexed_extended   { emit(0x10); emit(opcodes[OP_STS].ops[$2]); write_inb(); adjust_fixup(FIXUP_NOCHANGE, 1); }
+    | STS direct_indexed_extended   { emit(0x10); emit(opcodes[OP_STS].ops[$2]); write_inb(); prefixed_operand(); }
     | STU direct_indexed_extended   { emit(opcodes[OP_STU].ops[$2]); write_inb(); }
     | STX direct_indexed_extended   { emit(opcodes[OP_STX].ops[$2]); write_inb(); }
-    | STY direct_indexed_extended   { emit(0x10); emit(opcodes[OP_STY].ops[$2]); write_inb(); adjust_fixup(FIXUP_NOCHANGE, 1); }
+    | STY direct_indexed_extended   { emit(0x10); emit(opcodes[OP_STY].ops[$2]); write_inb(); prefixed_operand(); }
     | SUBA op8                      { emit(opcodes[OP_SUBA].ops[$2]); write_inb(); }
     | SUBB op8                      { emit(opcodes[OP_SUBB].ops[$2]); write_inb(); }
     | SUBD op16                     { emit(opcodes[OP_SUBD].ops[$2]); write_inb(); }
     | TFR register ',' register     { emit(0x1F); emit(($2 << 4) | $4); }
     | TST op8                       { emit(opcodes[OP_TST].ops[$2]); write_inb(); }
 
-    | SETDP byte_expr   { direct_page_addr = $2; LOG("DP set to $%02X\n", direct_page_addr); }
-    | ORG NUMBER        { if (origin_addr != 0) yyerror("origin already set"); start_addr = origin_addr = $2; LOG("ORG set to $%04X\n", origin_addr); }
+    | SETDP byte_expr   { direct_page_addr = expr_const_value($2); LOG("DP set to $%02X\n", direct_page_addr); }
+    | ORG NUMBER        { if (g_bObject) yyerror("ORG not allowed in object file"); if (origin_addr != 0) yyerror("origin already set"); start_addr = origin_addr = $2; LOG("ORG set to $%04X\n", origin_addr); }
     | FCB bytes
     | FDB words         {  }
     | FCC strings
     | FCZ strings       { emit(0); }
-    | RMB const_expr    { addr += $2; }
+    | RMB word_expr     { addr += expr_const_value($2); }
     ;
 
 strings: STRING             { symbols[$$].type = ST_STRING; emit_str(symbols[$$].name); }
     | strings ',' STRING    { symbols[$3].type = ST_STRING; emit_str(symbols[$3].name); }
     ;
 
-bytes: byte_expr               { if ($$ > 255) yyerror("byte value expected"); adjust_fixup(FIXUP_NOCHANGE, -1); emit(LOBYTE($$)); fixup_pending_index = FP_NONE; }
-    | bytes ',' byte_expr      { if ($3 > 255) yyerror("byte value expected"); adjust_fixup(FIXUP_NOCHANGE, -1); emit(LOBYTE($3)); fixup_pending_index = FP_NONE; }
+bytes: byte_expr               { emit_data_byte($1); }
+    | bytes ',' byte_expr      { emit_data_byte($3); }
     ;
 
-words: word_expr             { adjust_fixup(FIXUP_NOCHANGE, -1); emit_word($$); fixup_pending_index = FP_NONE; }
-    | words ',' word_expr    { adjust_fixup(FIXUP_NOCHANGE, -1); emit_word($3); fixup_pending_index = FP_NONE; }
+words: word_expr             { emit_data_word($1); }
+    | words ',' word_expr    { emit_data_word($3); }
     ;
 
 push_registers: push_register
@@ -1100,6 +1162,8 @@ Tokens tokens[] =
     {"SET", SET},
     {"FCZ", FCZ},
     {"INCLUDE", INCLUDE},
+    {"IMPORT", IMPORT},
+    {"EXPORT", EXPORT},
 
     { NULL, 0}
 };
@@ -1135,6 +1199,10 @@ int getopt(int n, char *args[])
         if (args[i][1] == 'u')
             g_bUnreferenced = TRUE;
 
+        // flag for generating an object file
+        if (args[i][1] == 'n')
+            g_bObject = TRUE;
+
         // flag for generating Verilog rom
         if (args[i][1] == 'r')
             g_bROM = TRUE;
@@ -1161,8 +1229,13 @@ int getopt(int n, char *args[])
         // flag for setting output file name
 		if (args[i][1] == 'o')
 		{
-			g_szOutputFilename = args[i + 1];
-			i++;
+			if (!args[i + 1])
+			{
+				fprintf(stderr, "ERROR: -o requires a filename\n");
+				exit(1);
+			}
+			g_szOutputFilename = args[++i];
+			continue;	// the filename is not an option
 		}
 
         // flag for taking input from stdio
@@ -1178,19 +1251,156 @@ int getopt(int n, char *args[])
 }
 
 //------------------------
+// expression values
+//------------------------
+Expr expr_const(int value)
+{
+    Expr e = { value, SYM_NONE };
+    return e;
+}
+
+Expr expr_symbol(int symbol)
+{
+    Symbol_t *s = &symbols[symbol];
+    Expr e = { 0, symbol };
+
+    s->refd++;
+    if (s->type != ST_UNDEF && !s->imported)
+    {
+        e.value = s->value;
+        e.sym = s->relocatable ? SYM_TEXT : SYM_NONE;
+    }
+    return e;
+}
+
+// the current address
+Expr expr_here(void)
+{
+    Expr e = { addr + origin_addr, g_bObject ? SYM_TEXT : SYM_NONE };
+    return e;
+}
+
+Expr expr_binary(Expr a, int op, Expr b)
+{
+    Expr e = { 0, SYM_NONE };
+
+    // a symbol can have a constant added or subtracted
+    if (op == '+' && (a.sym == SYM_NONE || b.sym == SYM_NONE))
+    {
+        e.value = a.value + b.value;
+        e.sym = a.sym == SYM_NONE ? b.sym : a.sym;
+        return e;
+    }
+
+    // and the distance between two addresses is a constant
+    if (op == '-' && (b.sym == SYM_NONE || a.sym == b.sym))
+    {
+        e.value = a.value - b.value;
+        e.sym = b.sym == SYM_NONE ? a.sym : SYM_NONE;
+        return e;
+    }
+
+    if (a.sym != SYM_NONE || b.sym != SYM_NONE)
+    {
+        yyerror("expression too complex for forward ref or relocatable address");
+        return e;
+    }
+
+    switch (op)
+    {
+    case '*': e.value = a.value * b.value; break;
+    case '&': e.value = a.value & b.value; break;
+    case '|': e.value = a.value | b.value; break;
+    case '/':
+        if (b.value == 0)
+            yyerror("division by zero");
+        else
+            e.value = a.value / b.value;
+        break;
+    }
+    return e;
+}
+
+Expr expr_not(Expr e)
+{
+    return expr_const(~expr_const_value(e));
+}
+
+// value of an expression that must already be known
+int expr_const_value(Expr e)
+{
+    if (e.sym != SYM_NONE)
+        yyerror("constant expression expected");
+    return e.value;
+}
+
+// value to emit for an operand, adding a fixup if it is not known yet
+int expr_operand(Expr e, FIXUP_TYPE type)
+{
+    if (e.sym == SYM_NONE)
+        return e.value;
+
+    fixup_pending_index = add_fixup(e.sym, e.value, addr + 1, type);
+    return 0;
+}
+
+//------------------------
+// define a symbol
+//------------------------
+void define_symbol(int symbol, int type, Expr e)
+{
+    Symbol_t *s = &symbols[symbol];
+
+    if (s->imported)
+        yyerror("imported symbol cannot be defined");
+    else if (type != ST_SET && s->type != ST_UNDEF)
+        yyerror(type == ST_EQU ? "equate already defined" : "label already defined");
+
+    if (e.sym >= 0)
+        yyerror("cannot eval expr on forward refs");
+
+    s->value = e.value;
+    s->type = type;
+    s->relocatable = (e.sym == SYM_TEXT);
+}
+
+//------------------------
+// import/export symbols
+//------------------------
+void import_symbol(int symbol)
+{
+    if (!g_bObject)
+        yyerror("IMPORT requires object file output");
+    else if (symbols[symbol].type != ST_UNDEF || symbols[symbol].exported)
+        yyerror("imported symbol is defined or exported here");
+    else
+        symbols[symbol].imported = TRUE;
+}
+
+void export_symbol(int symbol)
+{
+    if (symbols[symbol].imported)
+        yyerror("imported symbol cannot be exported");
+
+    symbols[symbol].exported = TRUE;
+    symbols[symbol].refd++;
+}
+
+//------------------------
 // add a fixup
 //------------------------
-int add_fixup(int symbol, int addr, FIXUP_TYPE type)
+int add_fixup(int symbol, int addend, int addr, FIXUP_TYPE type)
 {
     if (fixup_count >= MAX_FIXUPS)
     {
         yyerror("fixup table overflow");
-        return -1;
+        return FP_NONE;
     }
 
-    LOG("adding %s fixup for %s @ addr %d\n", fixup_names[type], symbols[symbol].name, addr);
+    LOG("adding %s fixup for %s @ addr %d\n", fixup_names[type], symbol == SYM_TEXT ? "code" : symbols[symbol].name, addr);
 
     fixups[fixup_count].symbol      = symbol;
+    fixups[fixup_count].addend      = addend;
     fixups[fixup_count].addr        = addr;
     fixups[fixup_count].type        = type;
     fixups[fixup_count].filename    = strdup(CURRENT_FILE);
@@ -1200,73 +1410,145 @@ int add_fixup(int symbol, int addr, FIXUP_TYPE type)
     return fixup_count - 1;
 }
 
+//--------------------------------------------------
+// add a symbol to the object file, return its index
+//--------------------------------------------------
+int add_object_symbol(const Symbol_t *s)
+{
+    char name[BUF_SIZE];
+    aout_symbol_t sym;
+    size_t i;
+
+    // as09 ignores case but the linker does not, so always use upper case
+    for (i = 0; s->name[i] && i < sizeof(name) - 1; i++)
+        name[i] = toupper((unsigned char)s->name[i]);
+    name[i] = 0;
+
+    if (s->imported)
+        sym.type = AOUT_SET_UNDEFINED | AOUT_SET_EXTERN;
+    else
+        sym.type = (s->relocatable ? AOUT_SET_TEXT : AOUT_SET_ABS) | (s->exported ? AOUT_SET_EXTERN : 0);
+    sym.value = s->imported ? 0 : (uint16_t)s->value;
+
+    aout_add_symbol(object_file, name, &sym);
+    return (int)aout_index_of_symbol(object_file, name);
+}
+
+//--------------------------------------------------
+// add a relocation, symbol is NULL for this module's code
+//--------------------------------------------------
+void add_relocation(const Fixup_t *f, const Symbol_t *symbol)
+{
+    aout_relocation_entry_t r;
+
+    memset(&r, 0, sizeof(r));
+    r.address   = f->addr;
+    r.index     = symbol ? add_object_symbol(symbol) : AOUT_SEG_TEXT;
+    r.external  = symbol != NULL;
+    r.length    = (f->type == FIXUP_IMM16 || f->type == FIXUP_REL16) ? 1 : 0;
+    r.pcrel     = (f->type == FIXUP_REL8 || f->type == FIXUP_REL16);
+    aout_add_text_relocation(object_file, &r);
+}
+
+//------------------------
+// report a fixup error
+//------------------------
+void fixup_error(const Fixup_t *f, const char *s)
+{
+    fprintf(stderr, "ERROR: %s in file '%s' near line %d\n", s, f->filename, f->lineno);
+    err_count++;
+}
+
 //------------------------
 // apply fixups
 //------------------------
 void apply_fixups()
 {
     LOG("Address fixups %04d found.\n", fixup_count);
-    int offset = 0;
 
     // process all the fixups
     for (int i = 0; i < fixup_count; i++)
     {
-        // get next fixup
-        Fixup_t f = fixups[i];
+        const Fixup_t *f = &fixups[i];
+        const Symbol_t *s = f->symbol == SYM_TEXT ? NULL : &symbols[f->symbol];
+        int pcrel = (f->type == FIXUP_REL8 || f->type == FIXUP_REL16);
+        int size = (f->type == FIXUP_IMM16 || f->type == FIXUP_REL16) ? 2 : 1;
+        int external = s && s->imported;
+        int value = f->addend;
 
-        LOG("fixing up %s reference to '%s' @ $%04X\n", fixup_names[f.type], symbols[fixups[i].symbol].name, fixups[i].addr);
+        LOG("fixing up %s reference to '%s' @ $%04X\n", fixup_names[f->type], s ? s->name : "code", f->addr);
 
-        // check that the symbols was defined
-        if (symbols[f.symbol].type == ST_UNDEF)
+        if (s && !external)
         {
-            fprintf(stderr, "ERROR: undefined symbol '%s' in file %s, line %d\n", symbols[f.symbol].name, symbols[f.symbol].filename, symbols[f.symbol].lineno);
-            err_count++;
-            continue;
-        }
-
-        // handle the specific fixup type
-        switch(f.type)
-        {
-        case FIXUP_IMM8:
-            code[f.addr] = LOBYTE(symbols[f.symbol].value);
-            break;
-
-        case FIXUP_IMM16:
-            code[f.addr] = HIBYTE(symbols[f.symbol].value);
-            code[f.addr + 1] = LOBYTE(symbols[f.symbol].value);
-            break;
-
-        case FIXUP_REL8:
-            offset = symbols[f.symbol].value - (f.addr + origin_addr) + 1 - 2;
-            if (offset < -128 || offset > 127)
+            // check that the symbol was defined
+            if (s->type == ST_UNDEF)
             {
-                fprintf(stderr, "ERROR: rel branch BYTE OVERFLOW in file '%s' near line %d\n", f.filename, f.lineno);
+                fprintf(stderr, "ERROR: undefined symbol '%s' in file %s, line %d\n", s->name, f->filename, f->lineno);
                 err_count++;
                 continue;
             }
+            value += s->value;
+        }
 
-            code[f.addr] = to_int8(offset);
-            
-            break;
-
-        case FIXUP_REL16:
-            offset = symbols[f.symbol].value - (f.addr + origin_addr) + 1 - 3;
-            if (offset < -32768 || offset > 32767)
+        if (external)
+        {
+            if (size == 1 && !pcrel && (value < -128 || value > 255))
             {
-                fprintf(stderr, "ERROR: relative branch WORD OVERFLOW in file '%s' near line %d\n", f.filename, f.lineno);
-                err_count++;
+                fixup_error(f, "byte value expected");
                 continue;
             }
 
-            code[f.addr] = HIBYTE(offset);
-            code[f.addr + 1] = LOBYTE(offset);
-            break;
-
-        default:
-            fprintf(stderr, "ERROR: unknown fixup type!\n");
-            err_count++;
-            break;
+            add_relocation(f, s);
         }
+        else if (g_bObject)
+        {
+            int relocatable = !s || s->relocatable;
+
+            if (pcrel && !relocatable)
+            {
+                fixup_error(f, "branch to an absolute address in object file");
+                continue;
+            }
+
+            if (relocatable && !pcrel)
+            {
+                if (size == 1)
+                {
+                    fixup_error(f, "relocatable address does not fit in a byte");
+                    continue;
+                }
+                add_relocation(f, NULL);
+            }
+        }
+
+        // branches are relative to the end of the instruction. For an
+        // external symbol the linker subtracts the address of the offset
+        if (pcrel)
+        {
+            value -= size;
+            if (!external)
+                value -= f->addr + origin_addr;
+
+            if (size == 1 && (value < -128 || value > 127))
+            {
+                fixup_error(f, "rel branch BYTE OVERFLOW");
+                continue;
+            }
+
+            if (value < -32768 || value > 32767)
+            {
+                fixup_error(f, "relative branch WORD OVERFLOW");
+                continue;
+            }
+        }
+
+        if (size == 2)
+        {
+            code[f->addr] = HIBYTE(value);
+            code[f->addr + 1] = LOBYTE(value);
+        }
+        else
+            code[f->addr] = LOBYTE(value);
     }
 }
 
@@ -1306,6 +1588,9 @@ int add_symbol(const char *name, int lineno)
     symbols[symbol_count].type      = ST_UNDEF;
     symbols[symbol_count].value     = -1;
     symbols[symbol_count].refd      = 0;
+    symbols[symbol_count].relocatable = FALSE;
+    symbols[symbol_count].imported  = FALSE;
+    symbols[symbol_count].exported  = FALSE;
 
     symbol_count++;
     return symbol_count - 1;
@@ -1737,6 +2022,42 @@ void write_bin_file()
 }
 
 //------------------------
+// write linkable object file
+//------------------------
+void write_object_file()
+{
+    for (int i = 0; i < addr; i++)
+        aout_add_text(object_file, code[i]);
+
+    aout_set_entry_point(object_file, start_addr);
+
+    if (aout_write_file(object_file, fout) != AOUT_OK)
+    {
+        fprintf(stderr, "ERROR: failed to write object file\n");
+        err_count++;
+    }
+}
+
+//------------------------
+// add labels and exports
+//------------------------
+void add_object_symbols()
+{
+    for (int i = 0; i < symbol_count; i++)
+    {
+        const Symbol_t *s = &symbols[i];
+
+        if (s->exported && (s->type == ST_UNDEF || s->type == ST_STRING))
+        {
+            fprintf(stderr, "ERROR: exported symbol '%s' is not defined\n", s->name);
+            err_count++;
+        }
+        else if (!s->imported && (s->exported || s->type == ST_LABEL))
+            add_object_symbol(s);
+    }
+}
+
+//------------------------
 // usage banner
 //------------------------
 void usage()
@@ -1746,6 +2067,7 @@ void usage()
     puts("-a\tgenerate asynchronous Verilog rom");
     puts("-b\toutput .bin file");
 //    puts("-d\tdebug parsing");
+    puts("-n\tgenerate linkable object file");
     puts("-i\tget input from stdin");
 	puts("-o file\tset output filename");
     puts("-r\tgenerate Verilog rom file");
@@ -1867,16 +2189,32 @@ int main(int argc, char *argv[])
         return 1;
     }
 
+    if (g_bObject)
+    {
+        object_file = aout_create();
+        if (!object_file)
+        {
+            fprintf(stderr, "ERROR: out of memory\n");
+            return 1;
+        }
+        aout_set_machine(object_file, AOUT_MACH_6809);
+    }
+
     // parse the input file
     yyparse();
 
     // fixup any forward references
     apply_fixups();
 
+    if (g_bObject)
+        add_object_symbols();
+
     // output hex code or rom file
     if (0 == err_count)
     {
-        if (g_bROM)
+        if (g_bObject)
+            write_object_file();
+        else if (g_bROM)
             romgen(infile, fout, ADDRESS_BITS, INSTRUCTION_BITS);
         else if (g_bBinaryRom)
             write_bin_file();
@@ -1905,6 +2243,7 @@ int main(int argc, char *argv[])
 
     // cleanup allocated memory
     cleanup_symbols();
+    aout_free(object_file);
 
     // return err count for make/test purposes
     return err_count;

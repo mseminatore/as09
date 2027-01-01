@@ -65,6 +65,8 @@ FCZ string | Declares a null terminated string
 INCLUDE string | Includes file in assembly
 SETC | Set carry flag, equivalent to ORCC #$01
 SETZ | Set zero flag, equivalent to ORCC #$04
+EXPORT name, ... | Makes symbols visible to other modules (see `-n` below)
+IMPORT name, ... | Declares symbols defined in another module
 
 The parser for as09 enables a few modern features like C-style backslash
 character processing in strings. For example, use `\r` in a string to
@@ -121,7 +123,43 @@ as09 v0.5.0 - an MC6809 cross-assembler by Mark Seminatore (c) 2024
 as09 assembled 33 bytes, 23 total lines of code to 'hello.bin'
 ```
 
+## Linking several modules
+
+The `-n` option generates an object file, which can be combined with others
+using the `ld` tool from the [aout](https://github.com/mseminatore/aout) project.
+Use `EXPORT` for symbols other modules need, and `IMPORT` for symbols defined
+elsewhere:
+
+```asm
+  IMPORT PRINT
+  EXPORT START
+START:
+  LDX #MSG
+  JSR PRINT
+  RTS
+MSG: FCZ "HELLO"
+END START
+```
+
+```console
+% as09 -n -o main.o main.asm
+% as09 -n -o print.o print.asm
+% ld -b 0x1000 -o program.out main.o print.o
+```
+
+The linker decides where code goes, so `ORG` is not allowed in an object file.
+Call fixed addresses, such as ROM routines, with `JSR` rather than `BSR` or `LBSR`.
+Exported and imported names are converted to upper case. There is currently no
+tool to convert the linked file to a `.bin` or other format.
+
 # Building as09
+
+The aout project is a submodule, so clone with `--recurse-submodules` or run
+this in an existing clone:
+
+```console
+% git submodule update --init --recursive
+```
 
 You can build as09 using either Makefile or CMake. For makefile builds use:
 
@@ -159,7 +197,9 @@ OR
 If you make modifications to as09, particularly ones that change the code 
 generation you must run the test cases. These compare the hex file output
 of the `test.asm` file vs. the baseline file `test.hex`. If there are any
-changes then a code generation error may have been introduced.
+changes then a code generation error may have been introduced. The tests also
+link the object files from `tests/link1.asm` and `tests/link2.asm`, comparing the
+result to `tests/linked.txt`.
 
 The tests can be run via Make or CMake. For makefile usage:
 

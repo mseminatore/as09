@@ -25,7 +25,10 @@
 #define BUF_SIZE    512
 #define INB_SIZE    32
 
-#define SA_UNDEF    -1
+// special symbol values for Expr and Fixup_t
+#define SYM_NONE    -1  // no symbol, the value is a constant
+#define SYM_TEXT    -2  // relative to the start of this module's code
+
 #define FP_NONE     -1
 
 #ifdef _WIN32
@@ -110,6 +113,14 @@ typedef enum
     AM_EXTENDED,
 } ADDRESS_MODE_TYPE;
 
+// expression value: a constant, or an offset from a symbol that is not yet
+// defined, or (object output only) from the start of this module's code
+typedef struct
+{
+    int value;
+    int sym;                // symbol index, or SYM_xxx
+} Expr;
+
 // symbol structure def'n
 typedef struct
 {
@@ -119,13 +130,17 @@ typedef struct
     int value;
     int lineno;             // local file line number
     int refd;               // was symbol referenced?
+    int relocatable;        // is value relative to the start of the code?
+    int imported;           // defined in another module
+    int exported;           // visible to other modules
 } Symbol_t;
 
 // fixup structure def'n
 typedef struct
 {
     const char *filename;   // file where fixup resides
-    int symbol;             // reference to symbol not yet defined
+    int symbol;             // symbol not yet defined, or SYM_TEXT
+    int addend;             // added to the symbol's value
     int addr;               // address where symbol address is to be patched
     FIXUP_TYPE type;        // type of fixup imm8/16 or rel8/16
     int lineno;             // line number where fixup resides
@@ -143,6 +158,16 @@ typedef struct
 //-----------------
 int yylex();
 void yyerror(char*);
-int add_fixup(int symbol, int addr, FIXUP_TYPE type);
+int add_fixup(int symbol, int addend, int addr, FIXUP_TYPE type);
+Expr expr_const(int value);
+Expr expr_symbol(int symbol);
+Expr expr_here(void);
+Expr expr_binary(Expr a, int op, Expr b);
+Expr expr_not(Expr e);
+int expr_const_value(Expr e);
+int expr_operand(Expr e, FIXUP_TYPE type);
+void define_symbol(int symbol, int type, Expr e);
+void import_symbol(int symbol);
+void export_symbol(int symbol);
 
 #endif  //__AS_H
