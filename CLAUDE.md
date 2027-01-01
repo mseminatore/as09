@@ -25,13 +25,13 @@ printf 'LDA #1\nEND\n' | ./as09 -i -c -o /tmp/q.out && cat /tmp/q.out    # 8601
 
 When adding instructions, add cases to `test.asm`, verify the new bytes against a 6809 reference, then regenerate `test.hex`. It is a snapshot of the assembler's output, not an independent source of truth.
 
-`-v` logs symbols and fixups, `-d` turns on bison's parser trace. The exit code is the error count. Options must come before the filename and cannot be combined (`-x -v`, not `-xv`).
+`-v` logs symbols and fixups, `-d` turns on bison's parser trace. The exit code is the error count, at most 255. Options must come before the filename and cannot be combined (`-x -v`, not `-xv`).
 
 ## Architecture
 
 Everything is in `as09.y`: globals and the `opcodes[]` table, emit helpers, grammar, then (after the second `%%`) the keyword table, option parsing, fixups, symbol table, lexer, other output writers and `main`. `as09.h` has the types and limits, and `decb.h` the Disk BASIC `.bin` header/trailer. The `aout` submodule is the object file library (compiled in directly, not through its own build files) and also contains the linker, `aout/ld`. `aout2bin.c` is a separate program that converts a linked file to `.bin`, hex or Verilog. `output.c` has the hex and Verilog writers, which both programs use. `listing.c` writes the `-l` listing.
 
-`main` runs `yyparse()`, which emits into `code[]` as it goes, then `apply_fixups()`, then one output writer if there were no errors.
+`main` runs `yyparse()`, which emits into `code[]` as it goes, then `apply_fixups()`, then `write_output()` if there were no errors. Otherwise the previous output file is left alone.
 
 **Addresses.** `addr` is an offset into `code[]`, not a 6809 address; the real address is `addr + origin_addr`. Label values include the origin and fixup addresses do not. Only one `ORG` is supported, and it does not relocate labels defined before it.
 
@@ -50,6 +50,8 @@ Everything is in `as09.y`: globals and the `opcodes[]` table, emit helpers, gram
 **Macros.** `read_macro()` and `call_macro()` run in the lexer. A call is an identifier that starts a line or follows a label; its arguments are substituted as text, which is pushed on the file stack as a `FileNode` with `text` instead of `fptr`. Definitions follow the Disk EDTASM+ manual (`\0` is the first argument, `\.A` a unique label).
 
 **Error positions.** `yyerror()` uses `error_position()`, which allows for the token the parser has read ahead. Messages printed without it should use a `Position` and `show_macro_calls()`.
+
+**Syntax errors.** `lines error` is the only error rule. `recover_from_error()` undoes what the statement emitted and continues at the next line, by skipping the rest of this one or by keeping the token that caused the error if it starts a line. Since newlines are not tokens, a name on the next line can be taken as a missing operand (`LDA #` then `LOOP: ...`), which `definition_follows()` handles. Symbols a bad line may have defined are marked `bad_definition`, so they are not reported as undefined too.
 
 **Listing.** Bison has usually read the next token, possibly lines later, when a statement's action runs, so never use the current line number for what a statement generated. `getch()` records the source, `yylloc.first_line` holds the listing line where a token starts, and `end_statement()` attaches the bytes emitted since the last statement to it. Read source characters only with `getch()`/`ungetch()`.
 

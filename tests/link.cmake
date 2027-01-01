@@ -55,7 +55,8 @@ run(${CMAKE_COMMAND} -E compare_files listing.lst ${TESTS}/listing.lst)
 run(${CMAKE_COMMAND} -E compare_files sect1.lst ${TESTS}/sect1.lst)
 run(${CMAKE_COMMAND} -E compare_files macro.lst ${TESTS}/macro.lst)
 
-# error messages
+# error messages, and the output file must not change
+file(WRITE errors.out "previous")
 execute_process(COMMAND ${AS09} -o ${build}/errors.out errors.asm WORKING_DIRECTORY ${TESTS}
     RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE errors)
 file(READ ${TESTS}/errors.txt expected)
@@ -63,4 +64,8 @@ string(REPLACE "\r" "" errors "${errors}")
 string(REPLACE "\r" "" expected "${expected}")
 if (result EQUAL 0 OR NOT errors STREQUAL expected)
     message(FATAL_ERROR "errors (${result}) differ from errors.txt:\n${errors}")
+endif()
+file(READ errors.out output)
+if (NOT output STREQUAL "previous")
+    message(FATAL_ERROR "the output file was changed by a program with errors")
 endif()

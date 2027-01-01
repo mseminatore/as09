@@ -20,7 +20,38 @@ WORD MACRO
     ENDIF
     ENDIF
     NOP
-    LDA #
 
-    NOP                 ; reported here, and nothing after it is read
-END
+    ; syntax errors, each is only reported once
+    LDA #               ; LOOP isn't its operand
+
+LOOP: LDB #1 2
+    BRA LOOP
+    LDX #HERE           ; no error, as HERE is found below
+HERE LDQ #1
+    LDQ #1
+    LDA #
+VALUE EQU 1
+    LDA #VALUE
+VALUE2 EQU )
+    LDA #VALUE2
+    FCB 'missing
+    IF )
+    skipped (
+    ELSE
+    NOP )
+    ENDIF
+    IF ENDIF
+    IF 1                ; skipped
+    ENDIF
+    ENDIF
+    IF IF 1
+    ENDIF
+OPERANDS MACRO
+    LDA \0
+    LDB \1 )
+    ENDM
+    OPERANDS #1
+    OPERANDS #1,#2
+    LDA #302            ; still reading
+    LDX UNDEF4
+END HERE

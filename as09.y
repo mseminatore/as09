@@ -99,6 +99,24 @@ int macro_calls = 0;                // makes the \.A symbols of each call unique
 LISTING_TYPE statement_type = LISTING_CODE;
 int statement_value = 0;
 uint16_t statement_addr = 0;
+int statement_fixups = 0;           // fixups before this statement
+int previous_section = SYM_TEXT;    // the same for the statement before it
+uint16_t previous_addr = 0;
+int previous_fixups = 0;
+
+// what the lexer has read, used to report and recover from syntax errors
+int token_count = 0;
+int last_token = 0;
+int last_token_symbol = -1;         // if it is an ID
+int token_starts_line = FALSE;
+int token_reported = FALSE;         // has an error been reported for it?
+int after_operand = FALSE;          // is it the end of an operand?
+Position token_position[3];         // of the last token and the ones before
+int previous_symbol = -1;           // if the token before is an ID that starts a line
+int reading_token = FALSE;
+int statement_end = 0;              // number of tokens in complete statements
+int statement_symbol = -1;          // if the current statement starts with an ID
+int statement_starts = TRUE;        // is the next token the first of a statement?
 
 #define LAST_SYMBOL       symbols[symbol_count - 1]
 #define CURRENT_NODE      file_nodes[file_stack_ptr]
@@ -231,7 +249,14 @@ void show_macro_calls(Position p)
 //------------------------
 void yyerror(char *s)
 {
-    Position p = error_position(!strncmp(s, "syntax error", 12));
+    // from the parser
+    if (!strcmp(s, "syntax error"))
+    {
+        syntax_error();
+        return;
+    }
+
+    Position p = error_position();
 
     fprintf(stderr, "ERROR: '%s' in file '%s' near line %d\n", s, p.filename, p.lineno);
     show_macro_calls(p);
@@ -243,7 +268,7 @@ void yyerror(char *s)
 //------------------------
 void yywarning(char *s)
 {
-    Position p = error_position(FALSE);
+    Position p = error_position();
 
     fprintf(stderr, "WARNING: '%s' in file '%s' near line %d\n", s, p.filename, p.lineno);
     show_macro_calls(p);
@@ -527,7 +552,12 @@ void end_statement(int line)
     }
 
     statement_type = LISTING_CODE;
+    previous_section = current_section;
+    previous_addr = statement_addr;
+    previous_fixups = statement_fixups;
     statement_addr = addr;
+    statement_fixups = fixup_count;
+    mark_statement_end();
 }
 
 void select_section(const char *name)
@@ -985,11 +1015,12 @@ file: lines end
 
 end:
     | END
-    | END ID    { if (symbols[$2].type != ST_LABEL) yyerror("undefined label"); else if (g_bObject && symbols[$2].section != SYM_TEXT) yyerror("entry point must be in the TEXT section"); symbols[$2].refd++; start_addr = /*origin_addr +*/ symbols[$2].value; LOG("start addr set to '%s' ($%04X)\n", symbols[$2].name, start_addr);}
+    | END ID    { if (symbols[$2].bad_definition) ; else if (symbols[$2].type != ST_LABEL) yyerror("undefined label"); else if (g_bObject && symbols[$2].section != SYM_TEXT) yyerror("entry point must be in the TEXT section"); symbols[$2].refd++; start_addr = /*origin_addr +*/ symbols[$2].value; LOG("start addr set to '%s' ($%04X)\n", symbols[$2].name, start_addr);}
     ;
 
 lines:
     | lines line        { yyerrok; end_statement(@2.first_line); }
+    | lines error       { if (recover_from_error()) yyclearin; end_statement(LISTING_NO_LINE); yyerrok; }
     ;
 
 line: label
@@ -1877,7 +1908,7 @@ int add_fixup(int symbol, int addend, int addr, FIXUP_TYPE type)
     fixups[fixup_count].section     = current_section;
     fixups[fixup_count].addr        = addr;
     fixups[fixup_count].type        = type;
-    fixups[fixup_count].position    = error_position(FALSE);
+    fixups[fixup_count].position    = error_position();
 
     fixup_count++;
     return fixup_count - 1;
@@ -1994,6 +2025,9 @@ void apply_fixups()
             // check that the symbol was defined
             if (s->type == ST_UNDEF)
             {
+                if (s->bad_definition)
+                    continue;
+
                 fprintf(stderr, "ERROR: undefined symbol '%s' in file %s, line %d\n", s->name, f->position.filename, f->position.lineno);
                 show_macro_calls(f->position);
                 err_count++;
@@ -2070,6 +2104,10 @@ void apply_fixups()
             }
         }
 
+        // not possible unless there was an error
+        if (!dest || f->addr + size > MAX_CODE)
+            continue;
+
         if (size == 2)
         {
             dest[f->addr] = HIBYTE(value);
@@ -2119,6 +2157,7 @@ int add_symbol(const char *name, int lineno)
     symbols[symbol_count].section   = SYM_NONE;
     symbols[symbol_count].imported  = FALSE;
     symbols[symbol_count].exported  = FALSE;
+    symbols[symbol_count].bad_definition = FALSE;
 
     symbol_count++;
     return symbol_count - 1;
@@ -2285,6 +2324,7 @@ int getString(int delim)
         if (c == '\n' || c == EOF)
         {
             yyerror("missing end quote");
+            token_reported = TRUE;
             ungetch(c);
             break;
         }
@@ -2362,6 +2402,9 @@ static void skip_conditional(void)
     int depth = 0;
     int c;
 
+    if (!current_conditional())
+        return;
+
     for (;;)
     {
         // the end of the file is handled by the next token
@@ -2417,6 +2460,13 @@ static void conditional_token(int token)
 
     if (CURRENT_NODE.line_used)
         yyerror("conditional must be at the start of a line");
+
+    // this can't change a block whose IF is still being read
+    if (condition_line)
+    {
+        token_reported = TRUE;
+        return;
+    }
 
     if (token == ENDIF)
     {
@@ -2522,7 +2572,7 @@ static void read_macro(const char *name)
 
     if (isToken(name))
         yyerror("macro name is a reserved word");
-    else if (find_macro(name))
+    else if (name[0] && find_macro(name))
         yyerror("macro already defined");
 
     // only a comment can follow
@@ -2818,7 +2868,7 @@ void cleanup_macros()
 //------------------------
 // lexical analyzer
 //------------------------
-static int next_token(int after_operand, int last_token)
+static int next_token(void)
 {
     int c;
 
@@ -2931,7 +2981,11 @@ yylex01:
             if (last_token == ID)
                 read_macro(symbols[yylval.symbol].name);
             else
+            {
                 yyerror("MACRO requires a name that is not a reserved word");
+                token_reported = TRUE;
+                read_macro("");
+            }
             return token;
         case ENDM:
             yyerror("ENDM without MACRO");
@@ -2985,32 +3039,38 @@ yylex01:
     }
 
     if (c == '\\' && CURRENT_NODE.text)
+    {
         yyerror("not enough macro arguments");
+        token_reported = TRUE;
+    }
 
     // return single character tokens
     return c;
 }
 
-static Position token_position[2];      // of the last token and the one before
-static int reading_token = FALSE;
-
 int yylex()
 {
-    // is the last token the end of an operand? Then a '+' or '-' is an
-    // operator, otherwise it may be the sign of a number
-    static int after_operand = FALSE;
-    static int token = 0;
-
     reading_token = TRUE;
-    token = next_token(after_operand, token);
+    token_reported = FALSE;
+    last_token = next_token();
     reading_token = FALSE;
 
+    token_count++;
+    previous_symbol = token_starts_line ? last_token_symbol : -1;
+    last_token_symbol = last_token == ID ? yylval.symbol : -1;
+    token_position[2] = token_position[1];
     token_position[1] = token_position[0];
     token_position[0] = current_position();
-
+    token_starts_line = !CURRENT_NODE.line_used;
     CURRENT_NODE.line_used = TRUE;
 
-    switch (token)
+    if (statement_starts)
+        statement_symbol = last_token_symbol;
+    statement_starts = FALSE;
+
+    // is this token the end of an operand? Then a '+' or '-' is an
+    // operator, otherwise it may be the sign of a number
+    switch (last_token)
     {
     case ID:
     case NUMBER:
@@ -3025,19 +3085,134 @@ int yylex()
     default:
         after_operand = FALSE;
     }
-    return token;
+    return last_token;
 }
 
 //---------------------------------------------
 // where to report an error. The parser may
 // have read the token after the one it is about
 //---------------------------------------------
-Position error_position(int syntax_error)
+Position error_position(void)
 {
     if (reading_token || file_stack_ptr == 0)
         return current_position();
 
-    return token_position[!syntax_error && yychar != YYEMPTY];
+    return token_position[yychar != YYEMPTY];
+}
+
+//---------------------------------------------
+// the current statement is complete, although
+// the first token of the next may be read
+//---------------------------------------------
+void mark_statement_end(void)
+{
+    if (yychar == YYEMPTY)
+    {
+        statement_end = token_count;
+        statement_starts = TRUE;
+    }
+    else
+    {
+        statement_end = token_count - 1;
+        statement_symbol = last_token_symbol;
+    }
+}
+
+//---------------------------------------------
+// does the last token, which caused a syntax
+// error, follow a statement that is incomplete?
+// Otherwise that token is the problem
+//---------------------------------------------
+static int statement_incomplete(void)
+{
+    return token_count - 1 > statement_end && (token_starts_line || last_token == DONE);
+}
+
+//---------------------------------------------
+// was the name of a symbol that is defined on
+// this line taken as the operand of an
+// incomplete statement before it? These are
+// never errors after the start of a statement
+//---------------------------------------------
+static int definition_follows(void)
+{
+    return previous_symbol >= 0 &&
+        (last_token == ':' || last_token == EQU || last_token == SET || last_token == MACRO);
+}
+
+//---------------------------------------------
+// report a syntax error
+//---------------------------------------------
+void syntax_error(void)
+{
+    Position p = token_position[definition_follows() ? 2 : statement_incomplete()];
+
+    if (token_reported)
+        return;
+
+    // just a name, then something else
+    if (statement_symbol >= 0 && token_count - statement_end == 2)
+        fprintf(stderr, "ERROR: '%s' is not an instruction or macro, and a label needs a ':' in file '%s' near line %d\n",
+            symbols[statement_symbol].name, p.filename, p.lineno);
+    else
+        fprintf(stderr, "ERROR: 'syntax error' in file '%s' near line %d\n", p.filename, p.lineno);
+    show_macro_calls(p);
+    err_count++;
+}
+
+//---------------------------------------------
+// continue after a syntax error, at the next
+// line. Returns TRUE if the last token is not
+// a part of it
+//---------------------------------------------
+int recover_from_error(void)
+{
+    // don't also report that the symbol is undefined
+    if (statement_symbol >= 0 && token_count - 1 > statement_end)
+        symbols[statement_symbol].bad_definition = TRUE;
+
+    // forget what this statement has generated
+    addr = statement_addr;
+    fixup_count = statement_fixups;
+    fixup_pending_index = FP_NONE;
+    inst_ptr = 0;
+    pcr_operand_size = 0;
+    statement_type = LISTING_CODE;
+
+    if (definition_follows())
+    {
+        // the parser may have completed the statement with that name
+        if (statement_end == token_count - 1 && previous_section == current_section)
+        {
+            addr = statement_addr = previous_addr;
+            fixup_count = statement_fixups = previous_fixups;
+        }
+
+        if (last_token == ':')
+        {
+            // continue after the label
+            define_symbol(previous_symbol, ST_LABEL, expr_here());
+            return TRUE;
+        }
+        if (last_token != MACRO)
+            symbols[previous_symbol].bad_definition = TRUE;
+    }
+
+    // does the last token start the next line?
+    if (statement_incomplete() || last_token == DONE)
+        return FALSE;
+
+    // the rest of an IF is skipped, as if it is false
+    if (condition_line || last_token == EOL)
+    {
+        condition_line = FALSE;
+        condition_false = TRUE;
+    }
+
+    skipToEOL();
+    after_operand = FALSE;
+    last_token = 0;
+    return TRUE;
 }
 
 //------------------------
@@ -3078,26 +3253,10 @@ void write_bin_file()
     post.zeros = 0;
     post.exec = htons(start_addr);
 
-    // write out the header
-    if (fwrite(&pre, sizeof(pre), 1, fout) != 1)
-    {
-        fprintf(stderr, "ERROR: failed to write binary header\n");
-        return;
-    }
-
-    // write out the code bytes
-    if (fwrite(code, addr, 1, fout) != 1)
-    {
-        fprintf(stderr, "ERROR: failed to write binary code data\n");
-        return;
-    }
-
-    // write out the tail
-    if (fwrite(&post, sizeof(post), 1, fout) != 1)
-    {
-        fprintf(stderr, "ERROR: failed to write binary trailer\n");
-        return;
-    }
+    // write_output() checks for errors
+    fwrite(&pre, sizeof(pre), 1, fout);
+    fwrite(code, 1, addr, fout);
+    fwrite(&post, sizeof(post), 1, fout);
 }
 
 //------------------------
@@ -3117,7 +3276,7 @@ void write_object_file()
 
     if (aout_write_file(object_file, fout) != AOUT_OK)
     {
-        fprintf(stderr, "ERROR: failed to write object file\n");
+        fprintf(stderr, "ERROR: cannot create object file\n");
         err_count++;
     }
 }
@@ -3133,12 +3292,62 @@ void add_object_symbols()
 
         if (s->exported && s->type == ST_UNDEF)
         {
+            if (s->bad_definition)
+                continue;
+
             fprintf(stderr, "ERROR: exported symbol '%s' is not defined\n", s->name);
             err_count++;
         }
         else if (!s->imported && (s->exported || s->type == ST_LABEL))
             add_object_symbol(s);
     }
+}
+
+//------------------------
+// write the output file,
+// returns FALSE if it fails
+//------------------------
+int write_output(const char *infile)
+{
+    Block block = { code, addr, origin_addr };
+
+    fout = fopen(g_szOutputFilename, "wb");
+    if (!fout)
+    {
+        fprintf(stderr, "ERROR: cannot open output file '%s' for writing\n", g_szOutputFilename);
+        err_count++;
+        return FALSE;
+    }
+
+    if (g_bObject)
+        write_object_file();
+    else if (g_bROM)
+    {
+        block.base = 0;     // offset in the ROM
+        write_verilog(fout, infile, &block, 1, g_bSystemV, g_bSyncROM);
+    }
+    else if (g_bBinaryRom)
+        write_bin_file();
+    else if (g_bCompactFile)
+        write_compact_file();
+    else if (g_bHexFile)
+    {
+        write_hex_block(fout, &block);
+        write_hex_end(fout);
+    }
+    else
+        write_file();
+
+    // don't leave an incomplete file
+    int failed = ferror(fout);
+    if (fclose(fout) != 0 || failed || err_count)
+    {
+        fprintf(stderr, "ERROR: failed to write output file '%s'\n", g_szOutputFilename);
+        err_count++;
+        remove(g_szOutputFilename);
+        return FALSE;
+    }
+    return TRUE;
 }
 
 //------------------------
@@ -3232,13 +3441,6 @@ int main(int argc, char *argv[])
         snprintf(infile, sizeof(infile) - 1, "%s", argv[iFirstArg]);
     }
 
-    fout = fopen(g_szOutputFilename, "wb");
-    if (!fout)
-    {
-        fprintf(stderr, "ERROR: cannot open output file '%s' for writing\n", g_szOutputFilename);
-        return 1;
-    }
-
     if (g_bObject)
     {
         object_file = aout_create();
@@ -3262,34 +3464,9 @@ int main(int argc, char *argv[])
     if (g_bObject)
         add_object_symbols();
 
-    // output hex code or rom file
-    if (0 == err_count)
-    {
-        Block block = { code, addr, origin_addr };
-
-        if (g_bObject)
-            write_object_file();
-        else if (g_bROM)
-        {
-            block.base = 0;     // offset in the ROM
-            write_verilog(fout, infile, &block, 1, g_bSystemV, g_bSyncROM);
-        }
-        else if (g_bBinaryRom)
-            write_bin_file();
-        else if (g_bCompactFile)
-            write_compact_file();
-        else if (g_bHexFile)
-        {
-            write_hex_block(fout, &block);
-            write_hex_end(fout);
-        }
-        else
-            write_file();
-
+    // keep the previous output file if there were errors
+    if (0 == err_count && write_output(infile))
         printf("%s assembled %d bytes, %d total lines of code to '%s'\n\n", APP_NAME, text_size + data_size, lineno, g_szOutputFilename);
-    }
-
-    fclose(fout);
 
     if (g_szListingFilename)
         write_listing();
@@ -3312,6 +3489,7 @@ int main(int argc, char *argv[])
     cleanup_names();
     aout_free(object_file);
 
-    // return err count for make/test purposes
-    return err_count;
+    // return err count for make/test purposes. Larger exit codes don't
+    // work, 256 would be success
+    return err_count > 255 ? 255 : err_count;
 }

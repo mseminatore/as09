@@ -75,5 +75,7 @@ test: all
 	diff sect1_lst.out tests/sect1.lst
 	cd tests && ../as09 -D DEBUG -DSIZE=0x20 -l ../macro_lst.out -o ../macro.out macro.asm
 	diff macro_lst.out tests/macro.lst
+	cp tests/errors.txt errors.out
 	cd tests && ! ../as09 -o ../errors.out errors.asm 2> ../errors_txt.out
 	diff errors_txt.out tests/errors.txt
+	diff errors.out tests/errors.txt # the output file must not change

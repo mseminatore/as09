@@ -7,9 +7,25 @@ ERROR: 'byte value expected' in file 'errors.asm' near line 4
 ERROR: 'constant expression expected' in file 'errors.asm' near line 19
 ERROR: 'ENDIF without IF' in file 'errors.asm' near line 21
 ERROR: 'syntax error' in file 'errors.asm' near line 25
+ERROR: 'syntax error' in file 'errors.asm' near line 27
+ERROR: 'HERE' is not an instruction or macro, and a label needs a ':' in file 'errors.asm' near line 30
+ERROR: 'LDQ' is not an instruction or macro, and a label needs a ':' in file 'errors.asm' near line 31
+ERROR: 'syntax error' in file 'errors.asm' near line 32
+ERROR: 'syntax error' in file 'errors.asm' near line 35
+ERROR: 'missing end quote' in file 'errors.asm' near line 37
+ERROR: 'syntax error' in file 'errors.asm' near line 38
+ERROR: 'syntax error' in file 'errors.asm' near line 41
+ERROR: 'conditional must be at the start of a line' in file 'errors.asm' near line 43
+ERROR: 'conditional must be at the start of a line' in file 'errors.asm' near line 47
+ERROR: 'not enough macro arguments' in file 'errors.asm' near line 51
+  in macro 'OPERANDS' called from 'errors.asm' line 53
+ERROR: 'syntax error' in file 'errors.asm' near line 51
+  in macro 'OPERANDS' called from 'errors.asm' line 54
+ERROR: 'byte value expected' in file 'errors.asm' near line 55
 ERROR: undefined symbol 'UNDEF1' in file errors.asm, line 3
   in macro 'BYTE' called from 'errors.asm' line 10
 ERROR: undefined symbol 'UNDEF2' in file errors.asm, line 17
 ERROR: undefined symbol 'UNDEF1' in file errors.asm, line 3
   in macro 'BYTE' called from 'errors.asm' line 7
   in macro 'WORD' called from 'errors.asm' line 18
+ERROR: undefined symbol 'UNDEF4' in file errors.asm, line 56

@@ -190,6 +190,7 @@ typedef struct
     int section;            // section value is relative to, or SYM_NONE
     int imported;           // defined in another module
     int exported;           // visible to other modules
+    int bad_definition;     // may be defined by a line with a syntax error
 } Symbol_t;
 
 // fixup structure def'n
@@ -214,7 +215,10 @@ typedef struct
 // function decls
 //-----------------
 int yylex();
-Position error_position(int syntax_error);
+Position error_position(void);
+void syntax_error(void);
+int recover_from_error(void);
+void mark_statement_end(void);
 void yyerror(char*);
 int add_fixup(int symbol, int addend, int addr, FIXUP_TYPE type);
 Expr expr_const(int value);
