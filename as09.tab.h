@@ -206,13 +206,14 @@
      FCZ = 422,
      IMPORT = 423,
      EXPORT = 424,
-     SETC = 425,
-     CLRC = 426,
-     SETZ = 427,
-     CLRZ = 428,
-     CLRD = 429,
-     ASLD = 430,
-     ASRD = 431
+     SECTION = 425,
+     SETC = 426,
+     CLRC = 427,
+     SETZ = 428,
+     CLRZ = 429,
+     CLRD = 430,
+     ASLD = 431,
+     ASRD = 432
    };
 #endif
 /* Tokens.  */
@@ -383,13 +384,14 @@
 #define FCZ 422
 #define IMPORT 423
 #define EXPORT 424
-#define SETC 425
-#define CLRC 426
-#define SETZ 427
-#define CLRZ 428
-#define CLRD 429
-#define ASLD 430
-#define ASRD 431
+#define SECTION 425
+#define SETC 426
+#define CLRC 427
+#define SETZ 428
+#define CLRZ 429
+#define CLRD 430
+#define ASLD 431
+#define ASRD 432
 
 
 

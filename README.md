@@ -67,6 +67,7 @@ SETC | Set carry flag, equivalent to ORCC #$01
 SETZ | Set zero flag, equivalent to ORCC #$04
 EXPORT name, ... | Makes symbols visible to other modules (see `-n` below)
 IMPORT name, ... | Declares symbols defined in another module
+SECTION name | Continues in the `TEXT`, `DATA` or `BSS` section
 
 The parser for as09 enables a few modern features like C-style backslash
 character processing in strings. For example, use `\r` in a string to
@@ -156,6 +157,35 @@ The linker decides where code goes, so `ORG` is not allowed in an object file.
 Call fixed addresses, such as ROM routines, with `JSR` rather than `BSR` or `LBSR`.
 Exported and imported names are converted to upper case.
 
+### Sections
+
+Code and data go in the `TEXT` section unless `SECTION` selects another. Use `DATA`
+for initialized variables and `BSS` for uninitialized ones, where only `RMB` is
+allowed. You can switch between them at any time:
+
+```asm
+  SECTION BSS
+COUNT: RMB 1
+  SECTION TEXT
+START:
+  CLR COUNT
+```
+
+The linker puts the `DATA` sections of all modules after the code, and `BSS` after
+that. Its `-d` and `-u` options choose other addresses, for example to keep
+variables in RAM when the code is in ROM. `BSS` is not stored in the `.bin` file or
+cleared when the program starts.
+
+### Libraries
+
+Object files can be collected in a library with the `ar` tool from aout. Only the
+modules that a program needs are linked:
+
+```console
+% aout/ar/ar r mylib.a print.o input.o
+% aout/ld/ld -b 0x1000 -o program.out main.o mylib.a
+```
+
 # Building as09
 
 The aout project is a submodule, so clone with `--recurse-submodules` or run
@@ -203,7 +233,8 @@ generation you must run the test cases. These compare the hex file output
 of the `test.asm` file vs. the baseline file `test.hex`. If there are any
 changes then a code generation error may have been introduced. The tests also
 link the object files from `tests/link1.asm` and `tests/link2.asm`, comparing the
-result to `tests/linked.txt` and `tests/linked.bin`.
+result to `tests/linked.txt` and `tests/linked.bin`,
+and do the same for programs with sections and libraries.
 
 The tests can be run via Make or CMake. For makefile usage:
 

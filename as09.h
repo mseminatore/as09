@@ -28,6 +28,8 @@
 // special symbol values for Expr and Fixup_t
 #define SYM_NONE    -1  // no symbol, the value is a constant
 #define SYM_TEXT    -2  // relative to the start of this module's code
+#define SYM_DATA    -3  // or initialized data
+#define SYM_BSS     -4  // or uninitialized data
 
 #define FP_NONE     -1
 
@@ -114,7 +116,7 @@ typedef enum
 } ADDRESS_MODE_TYPE;
 
 // expression value: a constant, or an offset from a symbol that is not yet
-// defined, or (object output only) from the start of this module's code
+// defined, or (object output only) from the start of one of this module's sections
 typedef struct
 {
     int value;
@@ -130,7 +132,7 @@ typedef struct
     int value;
     int lineno;             // local file line number
     int refd;               // was symbol referenced?
-    int relocatable;        // is value relative to the start of the code?
+    int section;            // section value is relative to, or SYM_NONE
     int imported;           // defined in another module
     int exported;           // visible to other modules
 } Symbol_t;
@@ -139,8 +141,9 @@ typedef struct
 typedef struct
 {
     const char *filename;   // file where fixup resides
-    int symbol;             // symbol not yet defined, or SYM_TEXT
+    int symbol;             // symbol not yet defined, or section
     int addend;             // added to the symbol's value
+    int section;            // section to be patched
     int addr;               // address where symbol address is to be patched
     FIXUP_TYPE type;        // type of fixup imm8/16 or rel8/16
     int lineno;             // line number where fixup resides

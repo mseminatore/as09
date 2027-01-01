@@ -48,13 +48,14 @@ target_link_libraries(as09 aout_lib)
 add_executable(aout2bin aout2bin.c)
 target_link_libraries(aout2bin aout_lib)
 
-# linker and dump tools from aout, used by the link test
+# linker, dump and library tools from aout, used by the link test
 add_executable(aout_ld aout/ld/main.c)
 target_link_libraries(aout_ld aout_lib)
 add_executable(aout_dump aout/dump/main.c)
 target_link_libraries(aout_dump aout_lib)
+add_executable(aout_ar aout/ar/main.c)
 
 add_test(NAME link COMMAND ${CMAKE_COMMAND}
-    -DAS09=$<TARGET_FILE:as09> -DLD=$<TARGET_FILE:aout_ld> -DDUMP=$<TARGET_FILE:aout_dump>
+    -DAS09=$<TARGET_FILE:as09> -DLD=$<TARGET_FILE:aout_ld> -DDUMP=$<TARGET_FILE:aout_dump> -DAR=$<TARGET_FILE:aout_ar>
     -DAOUT2BIN=$<TARGET_FILE:aout2bin>
     -DTESTS=${PROJECT_SOURCE_DIR}/tests -P ${PROJECT_SOURCE_DIR}/tests/link.cmake)

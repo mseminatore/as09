@@ -42,7 +42,14 @@ FILE *fout = NULL;
 
 // code segment
 uint16_t addr = 0;
-uint8_t code[MAX_CODE];
+uint8_t text_code[MAX_CODE];
+uint8_t data_code[MAX_CODE];
+uint8_t *code = text_code;          // code or data being generated, NULL for bss
+int code_overflow = FALSE;
+int current_section = SYM_TEXT;     // always SYM_TEXT unless generating an object file
+uint16_t text_size = 0;             // sizes of the sections, except that
+uint16_t data_size = 0;             // addr is the size of the current one
+uint16_t bss_size = 0;
 uint16_t direct_page_addr = 0;
 uint16_t origin_addr = 0;
 uint16_t start_addr = 0;
@@ -247,8 +254,76 @@ int ungetch(int c)
 //----------------------------------------------
 void emit(uint8_t v)
 {
+    if (!code)
+    {
+        static int last_error = 0;
+        if (last_error != lineno)
+            yyerror("only RMB is allowed in the BSS section");
+        last_error = lineno;
+        return;
+    }
+
+    if (addr >= MAX_CODE)
+    {
+        if (!code_overflow)
+            yyerror("program too large");
+        code_overflow = TRUE;
+        return;
+    }
+
     code[addr] = v;
     addr++;
+}
+
+//----------------------------------------------
+// reserve space
+//----------------------------------------------
+void reserve(int count)
+{
+    int limit = code ? MAX_CODE : 0xFFFF;
+
+    if (count < 0 || count > limit - addr)
+        yyerror("invalid size");
+    else
+        addr += count;
+}
+
+//----------------------------------------------
+// size of a section, which may be the current one
+//----------------------------------------------
+uint16_t *section_size(int section)
+{
+    return section == SYM_TEXT ? &text_size : section == SYM_DATA ? &data_size : &bss_size;
+}
+
+uint8_t *section_code(int section)
+{
+    return section == SYM_TEXT ? text_code : section == SYM_DATA ? data_code : NULL;
+}
+
+//----------------------------------------------
+// continue at the end of another section
+//----------------------------------------------
+void switch_section(int section)
+{
+    *section_size(current_section) = addr;
+    current_section = section;
+    addr = *section_size(section);
+    code = section_code(section);
+}
+
+void select_section(const char *name)
+{
+    if (!g_bObject)
+        yyerror("SECTION requires object file output");
+    else if (!strcasecmp(name, "TEXT"))
+        switch_section(SYM_TEXT);
+    else if (!strcasecmp(name, "DATA"))
+        switch_section(SYM_DATA);
+    else if (!strcasecmp(name, "BSS"))
+        switch_section(SYM_BSS);
+    else
+        yyerror("section must be TEXT, DATA or BSS");
 }
 
 //----------------------------------------------
@@ -543,6 +618,8 @@ void prefixed_operand(void)
     adjust_fixup(FIXUP_NOCHANGE, 1);
 
     // the PC is one further on
+    if (!code)
+        return;
     if (pcr_operand_size == 1)
         code[addr - 1]--;
     else if (pcr_operand_size == 2 && code[addr - 1]-- == 0)
@@ -560,8 +637,8 @@ void rel_branch(BRANCH_TYPE branch_dist, int op, Expr dest)
         return;
     }
 
-    // code in this module keeps its distance, so only an undefined symbol needs a fixup
-    int dest_addr = dest.sym == SYM_TEXT ? dest.value : expr_operand(dest, FIXUP_IMM16);
+    // the distance within a section is known, otherwise this needs a fixup
+    int dest_addr = dest.sym == current_section ? dest.value : expr_operand(dest, FIXUP_IMM16);
     int rel_offset = dest_addr - (addr + origin_addr);
 
     if (branch_dist == BR_SHORT)
@@ -667,7 +744,7 @@ void emit_data_word(Expr e)
 %token <ival> SBCA SBCB ROL ROR STA STB STD STX STY STS STU SUBA SUBB SUBD
 %token <ival> NUMBER A B D X Y U S PC CC DP PCR
 %token <ival> SETDP ORG FCB FDB FCC RMB END FCZ
-%token IMPORT EXPORT
+%token IMPORT EXPORT SECTION
 %token <ival> SETC CLRC SETZ CLRZ CLRD ASLD ASRD
 
 %type <ival> register index_register accumulator op8 op16 push_registers push_register
@@ -682,7 +759,7 @@ file: lines end
 
 end:
     | END
-    | END ID    { if (symbols[$2].type != ST_LABEL) yyerror("undefined label"); symbols[$2].refd++; start_addr = /*origin_addr +*/ symbols[$2].value; LOG("start addr set to '%s' ($%04X)\n", symbols[$2].name, start_addr);}
+    | END ID    { if (symbols[$2].type != ST_LABEL) yyerror("undefined label"); else if (g_bObject && symbols[$2].section != SYM_TEXT) yyerror("entry point must be in the TEXT section"); symbols[$2].refd++; start_addr = /*origin_addr +*/ symbols[$2].value; LOG("start addr set to '%s' ($%04X)\n", symbols[$2].name, start_addr);}
     ;
 
 lines:
@@ -695,6 +772,7 @@ line: label
     | ID SET word_expr  { define_symbol($1, ST_SET, $3); }
     | IMPORT imports
     | EXPORT exports
+    | SECTION ID        { select_section(symbols[$2].name); }
     | INCLUDE STRING    { push_file_stack(symbols[$2].name); symbols[$2].refd++;}
     ;
 
@@ -926,7 +1004,7 @@ instruction: ABX    { emit(0x3A); }
     | FDB words         {  }
     | FCC strings
     | FCZ strings       { emit(0); }
-    | RMB word_expr     { addr += expr_const_value($2); }
+    | RMB word_expr     { reserve(expr_const_value($2)); }
     ;
 
 strings: STRING             { symbols[$$].type = ST_STRING; emit_str(symbols[$$].name); }
@@ -1164,6 +1242,7 @@ Tokens tokens[] =
     {"INCLUDE", INCLUDE},
     {"IMPORT", IMPORT},
     {"EXPORT", EXPORT},
+    {"SECTION", SECTION},
 
     { NULL, 0}
 };
@@ -1268,7 +1347,7 @@ Expr expr_symbol(int symbol)
     if (s->type != ST_UNDEF && !s->imported)
     {
         e.value = s->value;
-        e.sym = s->relocatable ? SYM_TEXT : SYM_NONE;
+        e.sym = s->section;
     }
     return e;
 }
@@ -1276,7 +1355,7 @@ Expr expr_symbol(int symbol)
 // the current address
 Expr expr_here(void)
 {
-    Expr e = { addr + origin_addr, g_bObject ? SYM_TEXT : SYM_NONE };
+    Expr e = { addr + origin_addr, g_bObject ? current_section : SYM_NONE };
     return e;
 }
 
@@ -1361,7 +1440,7 @@ void define_symbol(int symbol, int type, Expr e)
 
     s->value = e.value;
     s->type = type;
-    s->relocatable = (e.sym == SYM_TEXT);
+    s->section = e.sym >= 0 ? SYM_NONE : e.sym;
 }
 
 //------------------------
@@ -1397,10 +1476,11 @@ int add_fixup(int symbol, int addend, int addr, FIXUP_TYPE type)
         return FP_NONE;
     }
 
-    LOG("adding %s fixup for %s @ addr %d\n", fixup_names[type], symbol == SYM_TEXT ? "code" : symbols[symbol].name, addr);
+    LOG("adding %s fixup for %s @ addr %d\n", fixup_names[type], symbol < 0 ? "section" : symbols[symbol].name, addr);
 
     fixups[fixup_count].symbol      = symbol;
     fixups[fixup_count].addend      = addend;
+    fixups[fixup_count].section     = current_section;
     fixups[fixup_count].addr        = addr;
     fixups[fixup_count].type        = type;
     fixups[fixup_count].filename    = strdup(CURRENT_FILE);
@@ -1427,7 +1507,17 @@ int add_object_symbol(const Symbol_t *s)
     if (s->imported)
         sym.type = AOUT_SET_UNDEFINED | AOUT_SET_EXTERN;
     else
-        sym.type = (s->relocatable ? AOUT_SET_TEXT : AOUT_SET_ABS) | (s->exported ? AOUT_SET_EXTERN : 0);
+    {
+        switch (s->section)
+        {
+        case SYM_TEXT:  sym.type = AOUT_SET_TEXT; break;
+        case SYM_DATA:  sym.type = AOUT_SET_DATA; break;
+        case SYM_BSS:   sym.type = AOUT_SET_BSS; break;
+        default:        sym.type = AOUT_SET_ABS; break;
+        }
+        if (s->exported)
+            sym.type |= AOUT_SET_EXTERN;
+    }
     sym.value = s->imported ? 0 : (uint16_t)s->value;
 
     aout_add_symbol(object_file, name, &sym);
@@ -1435,19 +1525,24 @@ int add_object_symbol(const Symbol_t *s)
 }
 
 //--------------------------------------------------
-// add a relocation, symbol is NULL for this module's code
+// add a relocation, symbol is NULL for one of this module's sections
 //--------------------------------------------------
-void add_relocation(const Fixup_t *f, const Symbol_t *symbol)
+void add_relocation(const Fixup_t *f, const Symbol_t *symbol, int section)
 {
     aout_relocation_entry_t r;
 
     memset(&r, 0, sizeof(r));
     r.address   = f->addr;
-    r.index     = symbol ? add_object_symbol(symbol) : AOUT_SEG_TEXT;
+    r.index     = symbol ? add_object_symbol(symbol) :
+                  section == SYM_TEXT ? AOUT_SEG_TEXT : section == SYM_DATA ? AOUT_SEG_DATA : AOUT_SEG_BSS;
     r.external  = symbol != NULL;
     r.length    = (f->type == FIXUP_IMM16 || f->type == FIXUP_REL16) ? 1 : 0;
     r.pcrel     = (f->type == FIXUP_REL8 || f->type == FIXUP_REL16);
-    aout_add_text_relocation(object_file, &r);
+
+    if (f->section == SYM_TEXT)
+        aout_add_text_relocation(object_file, &r);
+    else
+        aout_add_data_relocation(object_file, &r);
 }
 
 //------------------------
@@ -1470,13 +1565,16 @@ void apply_fixups()
     for (int i = 0; i < fixup_count; i++)
     {
         const Fixup_t *f = &fixups[i];
-        const Symbol_t *s = f->symbol == SYM_TEXT ? NULL : &symbols[f->symbol];
+        const Symbol_t *s = f->symbol < 0 ? NULL : &symbols[f->symbol];
         int pcrel = (f->type == FIXUP_REL8 || f->type == FIXUP_REL16);
         int size = (f->type == FIXUP_IMM16 || f->type == FIXUP_REL16) ? 2 : 1;
         int external = s && s->imported;
+        int section = s ? s->section : f->symbol;   // what the value is relative to
+        int relocate = external;
+        uint8_t *dest = section_code(f->section);
         int value = f->addend;
 
-        LOG("fixing up %s reference to '%s' @ $%04X\n", fixup_names[f->type], s ? s->name : "code", f->addr);
+        LOG("fixing up %s reference to '%s' @ $%04X\n", fixup_names[f->type], s ? s->name : "section", f->addr);
 
         if (s && !external)
         {
@@ -1498,35 +1596,35 @@ void apply_fixups()
                 continue;
             }
 
-            add_relocation(f, s);
+            add_relocation(f, s, SYM_NONE);
         }
         else if (g_bObject)
         {
-            int relocatable = !s || s->relocatable;
-
-            if (pcrel && !relocatable)
+            if (pcrel && section == SYM_NONE)
             {
                 fixup_error(f, "branch to an absolute address in object file");
                 continue;
             }
 
-            if (relocatable && !pcrel)
+            // the distance within a section does not change
+            relocate = pcrel ? section != f->section : section != SYM_NONE;
+
+            if (relocate && !pcrel && size == 1)
             {
-                if (size == 1)
-                {
-                    fixup_error(f, "relocatable address does not fit in a byte");
-                    continue;
-                }
-                add_relocation(f, NULL);
+                fixup_error(f, "relocatable address does not fit in a byte");
+                continue;
             }
+
+            if (relocate)
+                add_relocation(f, NULL, section);
         }
 
-        // branches are relative to the end of the instruction. For an
-        // external symbol the linker subtracts the address of the offset
+        // branches are relative to the end of the instruction. If this
+        // is relocated the linker subtracts the address of the offset
         if (pcrel)
         {
             value -= size;
-            if (!external)
+            if (!relocate)
                 value -= f->addr + origin_addr;
 
             if (size == 1 && (value < -128 || value > 127))
@@ -1544,11 +1642,11 @@ void apply_fixups()
 
         if (size == 2)
         {
-            code[f->addr] = HIBYTE(value);
-            code[f->addr + 1] = LOBYTE(value);
+            dest[f->addr] = HIBYTE(value);
+            dest[f->addr + 1] = LOBYTE(value);
         }
         else
-            code[f->addr] = LOBYTE(value);
+            dest[f->addr] = LOBYTE(value);
     }
 }
 
@@ -1588,7 +1686,7 @@ int add_symbol(const char *name, int lineno)
     symbols[symbol_count].type      = ST_UNDEF;
     symbols[symbol_count].value     = -1;
     symbols[symbol_count].refd      = 0;
-    symbols[symbol_count].relocatable = FALSE;
+    symbols[symbol_count].section   = SYM_NONE;
     symbols[symbol_count].imported  = FALSE;
     symbols[symbol_count].exported  = FALSE;
 
@@ -2007,7 +2105,7 @@ void write_bin_file()
     }
 
     // write out the code bytes
-    if (fwrite(&code, addr, 1, fout) != 1)
+    if (fwrite(code, addr, 1, fout) != 1)
     {
         fprintf(stderr, "ERROR: failed to write binary code data\n");
         return;
@@ -2026,8 +2124,13 @@ void write_bin_file()
 //------------------------
 void write_object_file()
 {
-    for (int i = 0; i < addr; i++)
-        aout_add_text(object_file, code[i]);
+    for (int i = 0; i < text_size; i++)
+        aout_add_text(object_file, text_code[i]);
+
+    for (int i = 0; i < data_size; i++)
+        aout_add_data(object_file, data_code[i]);
+
+    aout_alloc_bss(object_file, bss_size);
 
     aout_set_entry_point(object_file, start_addr);
 
@@ -2203,6 +2306,9 @@ int main(int argc, char *argv[])
     // parse the input file
     yyparse();
 
+    // the other output formats only have a text section
+    switch_section(SYM_TEXT);
+
     // fixup any forward references
     apply_fixups();
 
@@ -2225,7 +2331,7 @@ int main(int argc, char *argv[])
         else
             write_file();
 
-        printf("%s assembled %d bytes, %d total lines of code to '%s'\n\n", APP_NAME, addr, lineno, g_szOutputFilename);
+        printf("%s assembled %d bytes, %d total lines of code to '%s'\n\n", APP_NAME, text_size + data_size, lineno, g_szOutputFilename);
     }
 
     fclose(fout);

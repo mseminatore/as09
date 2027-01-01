@@ -32,7 +32,7 @@ install:
 	sudo ./links.sh
 
 clean:
-	rm -f $(TARGET) aout2bin *.o *.out link_dump.txt
+	rm -f $(TARGET) aout2bin *.o *.out sect.a link_dump.txt
 
 # assemble the tests with this build, then link two object files
 test: all
@@ -40,6 +40,7 @@ test: all
 	diff a.out test.hex
 	$(CC) $(CFLAGS) -o link_ld.out aout/ld/main.c aout.o hash.o
 	$(CC) $(CFLAGS) -o link_dump.out aout/dump/main.c aout.o hash.o
+	$(CC) $(CFLAGS) -o link_ar.out aout/ar/main.c
 	./as09 -n -o link1.o tests/link1.asm
 	./as09 -n -o link2.o tests/link2.asm
 	./link_ld.out -b 0x1000 -o linked.out link1.o link2.o
@@ -48,3 +49,10 @@ test: all
 	rm -f link_dump.txt
 	./aout2bin linked.out linked_bin.out
 	cmp linked_bin.out tests/linked.bin
+	./as09 -n -o sect1.o tests/sect1.asm
+	./as09 -n -o sect2.o tests/sect2.asm
+	rm -f sect.a
+	./link_ar.out r sect.a link1.o sect2.o
+	./link_ld.out -b 0x1000 -u 0x4000 -o sections.out sect1.o sect.a
+	./aout2bin sections.out sections_bin.out
+	cmp sections_bin.out tests/sections.bin

@@ -23,3 +23,12 @@ endif()
 
 run(${AOUT2BIN} linked.out linked.bin)
 run(${CMAKE_COMMAND} -E compare_files linked.bin ${TESTS}/linked.bin)
+
+# text, data and bss sections, with the second module in a library
+run(${AS09} -n -o sect1.o ${TESTS}/sect1.asm)
+run(${AS09} -n -o sect2.o ${TESTS}/sect2.asm)
+file(REMOVE sect.a)
+run(${AR} r sect.a link1.o sect2.o)
+run(${LD} -b 0x1000 -u 0x4000 -o sections.out sect1.o sect.a)
+run(${AOUT2BIN} sections.out sections.bin)
+run(${CMAKE_COMMAND} -E compare_files sections.bin ${TESTS}/sections.bin)
