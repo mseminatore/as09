@@ -1,18 +1,21 @@
 
 Dump of file: linked.out
 
-File Type: STRIPPED EXECUTABLE
+File Type: EXECUTABLE
 
 A.out File Header
 -----------------
 
-     Magic Number: $10107
+     Magic Number: $1010B
 Text Segment size: $006C (108) bytes
 Data Segment size: $0000 (0) bytes
  BSS Segment size: $0000 (0) bytes
 Symbol Table size: $0006 (6) bytes
  Text reloc count: $0000 (0) entries
  Data reloc count: $0000 (0) entries
+Text Segment base: $1000
+Data Segment base: $106C
+ BSS Segment base: $106C
  Main Entry Point: $1000
 
 .text segment (hex)

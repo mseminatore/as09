@@ -15,7 +15,7 @@ cmake -B build && cmake --build build
 
 - **CMake does not run bison.** It compiles the checked-in `as09.tab.c`. After editing `as09.y`, run `make` (or `bison -d -l as09.y`) and commit the regenerated `as09.tab.c`/`as09.tab.h` too, otherwise CI builds the old parser. The checked-in files were generated with bison 2.3 (the macOS system version); another version causes large diff noise.
 - The grammar has no conflicts. Keep it that way.
-- `make test` and `ctest` run two tests: `test.asm` assembled to Intel hex must match `test.hex`, and `tests/link1.asm` + `tests/link2.asm` assembled to object files and linked must match `tests/linked.txt`.
+- `make test` and `ctest` run two tests: `test.asm` assembled to Intel hex must match `test.hex`, and `tests/link1.asm` + `tests/link2.asm` assembled to object files and linked must match `tests/linked.txt`, and its `.bin` must match `tests/linked.bin`.
 
 To check a single instruction, assemble a snippet with compact hex output:
 
@@ -29,7 +29,7 @@ When adding instructions, add cases to `test.asm`, verify the new bytes against 
 
 ## Architecture
 
-Everything is in `as09.y`: globals and the `opcodes[]` table, emit helpers, grammar, then (after the second `%%`) the keyword table, option parsing, fixups, symbol table, lexer, output writers and `main`. `as09.h` has the types and limits, and `decb.h` the Disk BASIC `.bin` header/trailer. The `aout` submodule is the object file library (compiled in directly, not through its own build files) and also contains the linker, `aout/ld`.
+Everything is in `as09.y`: globals and the `opcodes[]` table, emit helpers, grammar, then (after the second `%%`) the keyword table, option parsing, fixups, symbol table, lexer, output writers and `main`. `as09.h` has the types and limits, and `decb.h` the Disk BASIC `.bin` header/trailer. The `aout` submodule is the object file library (compiled in directly, not through its own build files) and also contains the linker, `aout/ld`. `aout2bin.c` is a separate program that converts a linked file to `.bin`.
 
 `main` runs `yyparse()`, which emits into `code[]` as it goes, then `apply_fixups()`, then one output writer if there were no errors.
 

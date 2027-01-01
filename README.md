@@ -144,13 +144,17 @@ END START
 ```console
 % as09 -n -o main.o main.asm
 % as09 -n -o print.o print.asm
-% ld -b 0x1000 -o program.out main.o print.o
+% aout/ld/ld -b 0x1000 -o program.out main.o print.o
+% aout2bin program.out program.bin
 ```
+
+Build the linker with `make -C aout`. Use its full path, since most systems have
+another `ld`. The `aout2bin` tool, which is built with as09, makes a file that the
+CoCo can load with `LOADM`.
 
 The linker decides where code goes, so `ORG` is not allowed in an object file.
 Call fixed addresses, such as ROM routines, with `JSR` rather than `BSR` or `LBSR`.
-Exported and imported names are converted to upper case. There is currently no
-tool to convert the linked file to a `.bin` or other format.
+Exported and imported names are converted to upper case.
 
 # Building as09
 
@@ -199,7 +203,7 @@ generation you must run the test cases. These compare the hex file output
 of the `test.asm` file vs. the baseline file `test.hex`. If there are any
 changes then a code generation error may have been introduced. The tests also
 link the object files from `tests/link1.asm` and `tests/link2.asm`, comparing the
-result to `tests/linked.txt`.
+result to `tests/linked.txt` and `tests/linked.bin`.
 
 The tests can be run via Make or CMake. For makefile usage:
 

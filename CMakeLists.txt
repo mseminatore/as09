@@ -31,6 +31,12 @@ message("CFLAGS = ${CMAKE_C_FLAGS}")
 # add the executables
 #
 if (NOT EXISTS ${PROJECT_SOURCE_DIR}/aout/hash/hash.c)
+    # fetch the submodule if it is missing, GitHub's CodeQL scan relies on this
+    message("Fetching the aout submodule")
+    execute_process(COMMAND git submodule update --init --recursive
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+endif()
+if (NOT EXISTS ${PROJECT_SOURCE_DIR}/aout/hash/hash.c)
     message(FATAL_ERROR "The aout submodule is missing. Run: git submodule update --init --recursive")
 endif()
 
@@ -38,6 +44,9 @@ add_library(aout_lib STATIC aout/aout.c aout/hash/hash.c)
 
 add_executable(as09 as09.tab.c)
 target_link_libraries(as09 aout_lib)
+
+add_executable(aout2bin aout2bin.c)
+target_link_libraries(aout2bin aout_lib)
 
 # linker and dump tools from aout, used by the link test
 add_executable(aout_ld aout/ld/main.c)
@@ -47,4 +56,5 @@ target_link_libraries(aout_dump aout_lib)
 
 add_test(NAME link COMMAND ${CMAKE_COMMAND}
     -DAS09=$<TARGET_FILE:as09> -DLD=$<TARGET_FILE:aout_ld> -DDUMP=$<TARGET_FILE:aout_dump>
+    -DAOUT2BIN=$<TARGET_FILE:aout2bin>
     -DTESTS=${PROJECT_SOURCE_DIR}/tests -P ${PROJECT_SOURCE_DIR}/tests/link.cmake)

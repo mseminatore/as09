@@ -1,4 +1,5 @@
-# Assemble and link two modules, then compare a dump of the result
+# Assemble and link two modules, then compare a dump of the result and the
+# .bin file made from it
 
 function(run)
     execute_process(COMMAND ${ARGN} RESULT_VARIABLE result OUTPUT_VARIABLE output)
@@ -19,3 +20,6 @@ string(REPLACE "\r" "" expected "${expected}")
 if (NOT output STREQUAL expected)
     message(FATAL_ERROR "linked output differs from linked.txt:\n${output}")
 endif()
+
+run(${AOUT2BIN} linked.out linked.bin)
+run(${CMAKE_COMMAND} -E compare_files linked.bin ${TESTS}/linked.bin)

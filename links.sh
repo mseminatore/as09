@@ -7,3 +7,4 @@ ASMPATH=$(pwd)
 cd /usr/local/bin
 
 ln -sf "$ASMPATH/as09" as09
+ln -sf "$ASMPATH/aout2bin" aout2bin

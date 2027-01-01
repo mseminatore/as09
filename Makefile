@@ -8,10 +8,13 @@ LIBS	= -lm
 YACC 	= bison
 YFLAGS	= -d -l #-r state
 
-all: $(TARGET)
+all: $(TARGET) aout2bin
 
 $(TARGET): $(OBJS)
 	$(CC) $(CFLAGS) -o $@ $^ $(LIBS)
+
+aout2bin: aout2bin.c decb.h aout.o hash.o
+	$(CC) $(CFLAGS) -o $@ aout2bin.c aout.o hash.o
 
 as09.tab.c: as09.y as09.h decb.h
 	$(YACC) $(YFLAGS) as09.y
@@ -29,10 +32,10 @@ install:
 	sudo ./links.sh
 
 clean:
-	rm -f $(TARGET) *.o *.out link_dump.txt
+	rm -f $(TARGET) aout2bin *.o *.out link_dump.txt
 
 # assemble the tests with this build, then link two object files
-test: $(TARGET)
+test: all
 	./as09 -x test.asm
 	diff a.out test.hex
 	$(CC) $(CFLAGS) -o link_ld.out aout/ld/main.c aout.o hash.o
@@ -43,3 +46,5 @@ test: $(TARGET)
 	./link_dump.out -h -t linked.out > link_dump.txt
 	diff link_dump.txt tests/linked.txt
 	rm -f link_dump.txt
+	./aout2bin linked.out linked_bin.out
+	cmp linked_bin.out tests/linked.bin
