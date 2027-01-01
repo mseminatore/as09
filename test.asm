@@ -498,6 +498,21 @@ BACKL:
 FWDL:
     NOP
 
+    ; signs and operators without spaces
+    LDA     BACKL+1
+    LDX     #BACKL-1
+    LDX     #FWDW+$10
+    LDA     #'A'+1
+    LDB     #(2+3)*-2+1
+    LDX     #*-BACKL
+    LDX     #*+5
+    LDX     #2*-3
+    LDA     #5--3
+    LDA     -1,X
+    LDA     +1,X
+    LDA     BACKL-BACKL-1,X
+    FCB     -1,+1,3-1
+
 FWDB EQU $5A
 FWDW EQU $1234
 

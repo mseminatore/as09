@@ -15,7 +15,7 @@ cmake -B build && cmake --build build
 
 - **CMake does not run bison.** It compiles the checked-in `as09.tab.c`. After editing `as09.y`, run `make` (or `bison -d -l as09.y`) and commit the regenerated `as09.tab.c`/`as09.tab.h` too, otherwise CI builds the old parser. The checked-in files were generated with bison 2.3 (the macOS system version); another version causes large diff noise.
 - The grammar has no conflicts. Keep it that way.
-- `make test` and `ctest` run two tests: `test.asm` assembled to Intel hex must match `test.hex`, and `tests/link1.asm` + `tests/link2.asm` assembled to object files and linked must match `tests/linked.txt`, and its `.bin` must match `tests/linked.bin`. The same goes for `tests/sect1.asm` + `tests/sect2.asm`, which use sections and a library, and `tests/sections.bin`.
+- `make test` and `ctest` run two tests: `test.asm` assembled to Intel hex must match `test.hex`, and `tests/link1.asm` + `tests/link2.asm` assembled to object files and linked must match `tests/linked.txt`, and its `.bin` must match `tests/linked.bin`. The same goes for `tests/sect1.asm` + `tests/sect2.asm`, which use sections and a library, and `tests/sections.bin`, and for `tests/parts1.asm` + `tests/parts2.asm` (high and low bytes) and `tests/parts.hex`.
 
 To check a single instruction, assemble a snippet with compact hex output:
 
@@ -29,7 +29,7 @@ When adding instructions, add cases to `test.asm`, verify the new bytes against 
 
 ## Architecture
 
-Everything is in `as09.y`: globals and the `opcodes[]` table, emit helpers, grammar, then (after the second `%%`) the keyword table, option parsing, fixups, symbol table, lexer, output writers and `main`. `as09.h` has the types and limits, and `decb.h` the Disk BASIC `.bin` header/trailer. The `aout` submodule is the object file library (compiled in directly, not through its own build files) and also contains the linker, `aout/ld`. `aout2bin.c` is a separate program that converts a linked file to `.bin`.
+Everything is in `as09.y`: globals and the `opcodes[]` table, emit helpers, grammar, then (after the second `%%`) the keyword table, option parsing, fixups, symbol table, lexer, other output writers and `main`. `as09.h` has the types and limits, and `decb.h` the Disk BASIC `.bin` header/trailer. The `aout` submodule is the object file library (compiled in directly, not through its own build files) and also contains the linker, `aout/ld`. `aout2bin.c` is a separate program that converts a linked file to `.bin`, hex or Verilog. `output.c` has the hex and Verilog writers, which both programs use.
 
 `main` runs `yyparse()`, which emits into `code[]` as it goes, then `apply_fixups()`, then one output writer if there were no errors.
 
@@ -37,13 +37,13 @@ Everything is in `as09.y`: globals and the `opcodes[]` table, emit helpers, gram
 
 **Operand emission order.** Bison reduces the operand before the instruction's action runs, so operand rules queue bytes with `emit_buf()` and return an `ADDRESS_MODE_TYPE`. The instruction action then calls `emit(opcodes[OP_xxx].ops[mode])` followed by `write_inb()` to flush the operand.
 
-**Expressions.** An `Expr` is a value plus the symbol it is relative to: `SYM_NONE` for a constant, a symbol index if that symbol is not defined yet, or `SYM_TEXT`/`SYM_DATA`/`SYM_BSS` for an offset in one of this module's sections (object output only). Only symbol ± constant and the difference of two addresses with the same base are allowed on non-constants. Rules that need a known value use `expr_const_value()`.
+**Expressions.** An `Expr` is a value plus the symbol it is relative to: `SYM_NONE` for a constant, a symbol index if that symbol is not defined yet, or `SYM_TEXT`/`SYM_DATA`/`SYM_BSS` for an offset in one of this module's sections (object output only). Only symbol ± constant and the difference of two addresses with the same base are allowed on non-constants. Rules that need a known value use `expr_const_value()`. `part` selects the high or low byte of a non-constant.
 
 **Fixups.** `expr_operand()` returns the value to emit, and for a non-constant records a fixup at `addr + 1`, assuming a one-byte opcode, and sets `fixup_pending_index`. Anything with a different layout must correct it: instructions with a `0x10`/`0x11` prefix call `prefixed_operand()` after `write_inb()`, operands with a postbyte add 1 with `adjust_fixup()`, data directives subtract 1, and branches change the type to `REL8`/`REL16`. Omitting this silently patches the wrong byte. Operands with fixups always use the 16-bit form (extended addressing, never direct page).
 
-**Object output (`-n`).** Each section starts at 0 and `ORG` is an error. `SECTION` switches `code` and `addr` between sections; `code` is NULL in `BSS`. References to this module's addresses go through fixups even when the label is already defined, because they need relocating; `apply_fixups()` turns these and references to `IMPORT`ed symbols into relocations. A branch or PC relative operand within one section needs no relocation, but one to another section does. Symbol names are upper-cased, since as09 ignores case and the linker does not.
+**Object output (`-n`).** Each section starts at 0 and `ORG` is an error. `SECTION` switches `code` and `addr` between sections; `code` is NULL in `BSS`. References to this module's addresses go through fixups even when the label is already defined, because they need relocating; `apply_fixups()` turns these and references to `IMPORT`ed symbols into relocations. The high byte of an address in this module is relocated through a generated local symbol such as `.TEXT001B`, because one byte cannot hold the offset and the linker needs all of it. A branch or PC relative operand within one section needs no relocation, but one to another section does. Symbol names are upper-cased, since as09 ignores case and the linker does not.
 
-**Lexer.** Newlines are not tokens, so statements are not line-delimited (`FCC 'Hi' FCB 0` is valid). A `+` or `-` directly followed by a digit is lexed as part of a number, so `K+1` is a syntax error and `K + 1` works. Symbols and keywords are case-insensitive. String literals share the symbol table with identifiers.
+**Lexer.** Newlines are not tokens, so statements are not line-delimited (`FCC 'Hi' FCB 0` is valid). A `+` or `-` directly followed by a digit is the sign of a number, unless the previous token ends an operand (see `yylex()`). There is no unary minus for symbols. Symbols and keywords are case-insensitive. String literals share the symbol table with identifiers.
 
 ## Adding an instruction
 

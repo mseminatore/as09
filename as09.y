@@ -16,6 +16,7 @@
 #include <assert.h>
 #include "as09.h"
 #include "decb.h"
+#include "output.h"
 #include "aout/aout.h"
 
 // command line switches
@@ -88,6 +89,8 @@ const char *fixup_names[] =
     "FIXUP_IMM16",
     "FIXUP_REL8",
     "FIXUP_REL16",
+    "FIXUP_LOW8",
+    "FIXUP_HIGH8",
 };
 
 Opcodes opcodes[] = 
@@ -146,15 +149,6 @@ Opcodes opcodes[] =
     {0x83, 0x93, 0xA3, 0xB3},   // SUBD
     {0x00, 0x0D, 0x6D, 0x7D}    // TST
 };
-
-//-----------------------------------
-// Verilog vs. SystemVerilog strings
-//-----------------------------------
-char *input_wire    = "input wire";
-char *output_reg    = "output reg";
-char *always_ff     = "always @(posedge clk)";
-char *always_comb   = "always @*";
-char *reg           = "reg";
 
 //------------------------
 // error routine
@@ -695,7 +689,7 @@ void rel_branch(BRANCH_TYPE branch_dist, int op, Expr dest)
 //----------------------------------------------------
 void emit_data_byte(Expr e)
 {
-    int value = expr_operand(e, FIXUP_IMM8);
+    int value = expr_byte_operand(e);
     if (value > 255)
         yyerror("byte value expected");
 
@@ -726,6 +720,7 @@ void emit_data_word(Expr e)
     Expr expr;
 }
 
+%nonassoc BYTE_PART
 %right '!' '~'
 %left '&' '|'
 %left '+' '-'
@@ -749,7 +744,7 @@ void emit_data_word(Expr e)
 
 %type <ival> register index_register accumulator op8 op16 push_registers push_register
 %type <ival> direct_indexed_extended indexed
-%type <expr> imm8 imm16 byte_expr word_expr
+%type <expr> imm8 imm16 byte_expr word_expr part_expr word_or_part
 %type <symbol> strings
 
 %%
@@ -796,6 +791,16 @@ byte_expr: imm8
     | byte_expr '|' byte_expr   { $$ = expr_binary($1, '|', $3); }
     | '~' byte_expr             { $$ = expr_not($2); }
     | '(' byte_expr ')'         { $$ = $2; }
+    | '*'                       { $$ = expr_here(); }
+    | part_expr
+    ;
+
+part_expr: '<' word_expr %prec BYTE_PART    { $$ = expr_part($2, PART_LOW); }
+    | '>' word_expr %prec BYTE_PART         { $$ = expr_part($2, PART_HIGH); }
+    ;
+
+word_or_part: word_expr
+    | part_expr
     ;
 
 word_expr: imm16
@@ -810,7 +815,7 @@ word_expr: imm16
     | '(' word_expr ')'         { $$ = $2; }
     ;
 
-imm8: NUMBER    { if (HIBYTE($1) && ($1 < -128 || $1 > 127)) yyerror("byte value expected"); $$ = expr_const(LOBYTE($1)); }
+imm8: NUMBER    { $$ = expr_const($1); $$.literal = TRUE; }
     | CHAR      { $$ = expr_const($1); }
     | ID        { $$ = expr_symbol($1); }
     ;
@@ -819,11 +824,11 @@ imm16: NUMBER   { $$ = expr_const($1); }
     | ID        { $$ = expr_symbol($1); }
     ;
 
-op8: '#' byte_expr                      { emit_buf(expr_operand($2, FIXUP_IMM8)); $$ = AM_IMM; }
+op8: '#' byte_expr                      { emit_buf(expr_byte_operand($2)); $$ = AM_IMM; }
     | direct_indexed_extended
     ;
 
-op16: '#' word_expr                     { emit_buf_word(expr_operand($2, FIXUP_IMM16)); $$ = AM_IMM; }
+op16: '#' word_or_part                  { emit_buf_word(expr_operand($2, FIXUP_IMM16)); $$ = AM_IMM; }
     | direct_indexed_extended
     ;
 
@@ -896,7 +901,7 @@ instruction: ABX    { emit(0x3A); }
     | ADDD op16 { emit(opcodes[OP_ADDD].ops[$2]); write_inb(); }
     | ANDA op8  { emit(opcodes[OP_ANDA].ops[$2]); write_inb(); }
     | ANDB op8  { emit(opcodes[OP_ANDB].ops[$2]); write_inb(); }
-    | ANDCC '#' byte_expr { int v = expr_operand($3, FIXUP_IMM8); emit(0x1C); emit(LOBYTE(v)); }
+    | ANDCC '#' byte_expr { int v = expr_byte_operand($3); emit(0x1C); emit(LOBYTE(v)); }
     | CLRC      { emit(0x1C); emit(0xFE); }
     | CLRZ      { emit(0x1C); emit(0xFB); }
     | ASL direct_indexed_extended   { emit(opcodes[OP_ASL].ops[$2]); write_inb(); }
@@ -974,7 +979,7 @@ instruction: ABX    { emit(0x3A); }
     | NEG direct_indexed_extended   { emit(opcodes[OP_NEG].ops[$2]); write_inb(); }
     | ORA op8                       { emit(opcodes[OP_ORA].ops[$2]); write_inb(); }
     | ORB op8                       { emit(opcodes[OP_ORB].ops[$2]); write_inb(); }
-    | ORCC '#' byte_expr            { int v = expr_operand($3, FIXUP_IMM8); emit(0x1A); emit(LOBYTE(v)); }
+    | ORCC '#' byte_expr            { int v = expr_byte_operand($3); emit(0x1A); emit(LOBYTE(v)); }
     | SETZ                          { emit(0x1A); emit(4); }
     | SETC                          { emit(0x1A); emit(1); }
     | PSHS push_registers           { emit(0x34); emit($2); }
@@ -998,7 +1003,7 @@ instruction: ABX    { emit(0x3A); }
     | TFR register ',' register     { emit(0x1F); emit(($2 << 4) | $4); }
     | TST op8                       { emit(opcodes[OP_TST].ops[$2]); write_inb(); }
 
-    | SETDP byte_expr   { direct_page_addr = expr_const_value($2); LOG("DP set to $%02X\n", direct_page_addr); }
+    | SETDP byte_expr   { direct_page_addr = LOBYTE(expr_const_value($2)); LOG("DP set to $%02X\n", direct_page_addr); }
     | ORG NUMBER        { if (g_bObject) yyerror("ORG not allowed in object file"); if (origin_addr != 0) yyerror("origin already set"); start_addr = origin_addr = $2; LOG("ORG set to $%04X\n", origin_addr); }
     | FCB bytes
     | FDB words         {  }
@@ -1015,8 +1020,8 @@ bytes: byte_expr               { emit_data_byte($1); }
     | bytes ',' byte_expr      { emit_data_byte($3); }
     ;
 
-words: word_expr             { emit_data_word($1); }
-    | words ',' word_expr    { emit_data_word($3); }
+words: word_or_part          { emit_data_word($1); }
+    | words ',' word_or_part { emit_data_word($3); }
     ;
 
 push_registers: push_register
@@ -1291,11 +1296,6 @@ int getopt(int n, char *args[])
         {
             g_bROM      = TRUE;
             g_bSystemV  = TRUE;
-            input_wire  = "logic";
-            output_reg  = "logic";
-            reg         = "logic";
-            always_comb = "always_comb";
-            always_ff   = "always_ff";
         }
 
         // flag for generating an async rom
@@ -1363,6 +1363,20 @@ Expr expr_binary(Expr a, int op, Expr b)
 {
     Expr e = { 0, SYM_NONE };
 
+    // the high and low byte of an address
+    if (op == '/' && a.sym != SYM_NONE && b.sym == SYM_NONE && b.value == 256)
+        return expr_part(a, PART_HIGH);
+    if (op == '&' && a.sym != SYM_NONE && b.sym == SYM_NONE && b.value == 255)
+        return expr_part(a, PART_LOW);
+    if (op == '&' && b.sym != SYM_NONE && a.sym == SYM_NONE && a.value == 255)
+        return expr_part(b, PART_LOW);
+
+    if (a.part != PART_ALL || b.part != PART_ALL)
+    {
+        yyerror("expression too complex for forward ref or relocatable address");
+        return e;
+    }
+
     // a symbol can have a constant added or subtracted
     if (op == '+' && (a.sym == SYM_NONE || b.sym == SYM_NONE))
     {
@@ -1400,6 +1414,19 @@ Expr expr_binary(Expr a, int op, Expr b)
     return e;
 }
 
+// the high or low byte of a value
+Expr expr_part(Expr e, int part)
+{
+    if (e.sym == SYM_NONE)
+        return expr_const(part == PART_HIGH ? HIBYTE(e.value) : LOBYTE(e.value));
+
+    if (e.part != PART_ALL)
+        yyerror("expression too complex for forward ref or relocatable address");
+
+    e.part = part;
+    return e;
+}
+
 Expr expr_not(Expr e)
 {
     return expr_const(~expr_const_value(e));
@@ -1419,8 +1446,28 @@ int expr_operand(Expr e, FIXUP_TYPE type)
     if (e.sym == SYM_NONE)
         return e.value;
 
-    fixup_pending_index = add_fixup(e.sym, e.value, addr + 1, type);
+    int fixup_addr = addr + 1;
+    if (e.part != PART_ALL)
+    {
+        if (type != FIXUP_IMM8 && type != FIXUP_IMM16)
+            yyerror("address expected");
+
+        // in a word this is the second byte, the first is zero
+        if (type == FIXUP_IMM16)
+            fixup_addr++;
+        type = e.part == PART_HIGH ? FIXUP_HIGH8 : FIXUP_LOW8;
+    }
+
+    fixup_pending_index = add_fixup(e.sym, e.value, fixup_addr, type);
     return 0;
+}
+
+int expr_byte_operand(Expr e)
+{
+    if (e.literal && (e.value < -128 || e.value > 255))
+        yyerror("byte value expected");
+
+    return expr_operand(e, FIXUP_IMM8);
 }
 
 //------------------------
@@ -1437,6 +1484,8 @@ void define_symbol(int symbol, int type, Expr e)
 
     if (e.sym >= 0)
         yyerror("cannot eval expr on forward refs");
+    else if (e.part != PART_ALL)
+        yyerror("part of a relocatable address cannot be assigned to a symbol");
 
     s->value = e.value;
     s->type = type;
@@ -1525,19 +1574,38 @@ int add_object_symbol(const Symbol_t *s)
 }
 
 //--------------------------------------------------
-// add a relocation, symbol is NULL for one of this module's sections
+// add a local symbol for an address in a section,
+// return its index. The name can't clash with others
 //--------------------------------------------------
-void add_relocation(const Fixup_t *f, const Symbol_t *symbol, int section)
+int add_address_symbol(int section, int value)
+{
+    char name[BUF_SIZE];
+    Symbol_t s;
+
+    memset(&s, 0, sizeof(s));
+    snprintf(name, sizeof(name), ".%s%04X", section == SYM_TEXT ? "TEXT" : section == SYM_DATA ? "DATA" : "BSS", value & 0xFFFF);
+    s.name = name;
+    s.value = value;
+    s.section = section;
+    return add_object_symbol(&s);
+}
+
+//--------------------------------------------------
+// add a relocation, symbol is an object file symbol
+// or SYM_NONE for one of this module's sections
+//--------------------------------------------------
+void add_relocation(const Fixup_t *f, int symbol, int section)
 {
     aout_relocation_entry_t r;
 
     memset(&r, 0, sizeof(r));
     r.address   = f->addr;
-    r.index     = symbol ? add_object_symbol(symbol) :
+    r.index     = symbol != SYM_NONE ? symbol :
                   section == SYM_TEXT ? AOUT_SEG_TEXT : section == SYM_DATA ? AOUT_SEG_DATA : AOUT_SEG_BSS;
-    r.external  = symbol != NULL;
+    r.external  = symbol != SYM_NONE;
     r.length    = (f->type == FIXUP_IMM16 || f->type == FIXUP_REL16) ? 1 : 0;
     r.pcrel     = (f->type == FIXUP_REL8 || f->type == FIXUP_REL16);
+    r.kind      = f->type == FIXUP_HIGH8 ? AOUT_RELOC_HIGH : f->type == FIXUP_LOW8 ? AOUT_RELOC_LOW : AOUT_RELOC_VALUE;
 
     if (f->section == SYM_TEXT)
         aout_add_text_relocation(object_file, &r);
@@ -1590,13 +1658,20 @@ void apply_fixups()
 
         if (external)
         {
-            if (size == 1 && !pcrel && (value < -128 || value > 255))
+            // the linker needs the whole offset to get the high byte right
+            if (f->type == FIXUP_HIGH8 && (value < -128 || value > 127))
+            {
+                fixup_error(f, "offset from imported symbol too large for its high byte");
+                continue;
+            }
+
+            if (f->type == FIXUP_IMM8 && (value < -128 || value > 255))
             {
                 fixup_error(f, "byte value expected");
                 continue;
             }
 
-            add_relocation(f, s, SYM_NONE);
+            add_relocation(f, add_object_symbol(s), SYM_NONE);
         }
         else if (g_bObject)
         {
@@ -1609,15 +1684,24 @@ void apply_fixups()
             // the distance within a section does not change
             relocate = pcrel ? section != f->section : section != SYM_NONE;
 
-            if (relocate && !pcrel && size == 1)
+            if (relocate && f->type == FIXUP_IMM8)
             {
                 fixup_error(f, "relocatable address does not fit in a byte");
                 continue;
             }
 
-            if (relocate)
-                add_relocation(f, NULL, section);
+            if (relocate && f->type == FIXUP_HIGH8)
+            {
+                // one byte can't hold the offset, so make a symbol for it
+                add_relocation(f, add_address_symbol(section, value), section);
+                value = 0;
+            }
+            else if (relocate)
+                add_relocation(f, SYM_NONE, section);
         }
+
+        if (f->type == FIXUP_HIGH8 && !relocate)
+            value = HIBYTE(value);
 
         // branches are relative to the end of the instruction. If this
         // is relocated the linker subtracts the address of the offset
@@ -1899,7 +1983,7 @@ int isToken(const char *s)
 //------------------------
 // lexical analyzer
 //------------------------
-int yylex()
+static int next_token(int after_operand)
 {
     int c;
 
@@ -1947,7 +2031,7 @@ yylex01:
     }
 
 	// look for a number value
-	if (isdigit(c) || c == '-' || c == '+' || c == '$')
+	if (isdigit(c) || ((c == '-' || c == '+') && !after_operand) || c == '$')
 	{
         if (c == '-' || c == '+')
         {
@@ -2012,6 +2096,32 @@ yylex01:
     return c;
 }
 
+int yylex()
+{
+    // is the last token the end of an operand? Then a '+' or '-' is an
+    // operator, otherwise it may be the sign of a number
+    static int after_operand = FALSE;
+
+    int token = next_token(after_operand);
+
+    switch (token)
+    {
+    case ID:
+    case NUMBER:
+    case CHAR:
+    case ')':
+        after_operand = TRUE;
+        break;
+    case '*':
+        // the current address, unless it multiplies
+        after_operand = !after_operand;
+        break;
+    default:
+        after_operand = FALSE;
+    }
+    return token;
+}
+
 //------------------------
 // write out code ascii
 //------------------------
@@ -2032,53 +2142,6 @@ void write_compact_file()
         if (i != 0 && ((i+1) % 16) == 0)
             fputc('\n', fout);
     }
-}
-
-//------------------------
-// write Intel hex file
-//------------------------
-void write_hex_file()
-{
-    int rows = addr /16;
-    int rem = addr % 16;
-    uint8_t crc_sum;
-    int hex_addr;
-
-    // write out all the full rows
-    for (int row = 0; row < rows; row++)
-    {
-        crc_sum = 16;
-        hex_addr = row * 16 + origin_addr;
-        crc_sum += HIBYTE(hex_addr);
-        crc_sum += LOBYTE(hex_addr);
-
-        fprintf(fout, ":10%04X00", hex_addr);
-        for (int i = 0; i < 16; i++)
-        {
-            fprintf(fout, "%02X", code[row * 16 + i]);
-            crc_sum += code[row * 16 + i];
-        }
-
-        fprintf(fout, "%02X\n", (uint8_t)((~crc_sum) + 1));
-    }
-
-    crc_sum = rem;
-    hex_addr = rows * 16 + origin_addr;
-    crc_sum += HIBYTE(hex_addr);
-    crc_sum += LOBYTE(hex_addr);
-    fprintf(fout, ":%02X%04X00", rem, hex_addr);
-
-    // write out the last partial row
-    for (int i = 0; i < rem; i++)
-    {
-        fprintf(fout, "%02X", code[rows * 16 + i]);
-        crc_sum += code[rows * 16 + i];
-    }
-
-    fprintf(fout, "%02X\n", (uint8_t)((~crc_sum) + 1));
-
-    // write out end of file record
-    fprintf(fout, ":00000001FF\n");
 }
 
 //-------------------------
@@ -2182,88 +2245,6 @@ void usage()
 	exit(0);
 }
 
-//----------------------------
-// generate template prologue
-//----------------------------
-void prologue(const char *filename, FILE *f, int addr_bits, int data_bits) 
-{
-    fprintf(f, "`timescale 1ns / 1ps\n\n");
-    fprintf(f, "//////////////////////////////////////////////////////////////////\n");
-    fprintf(f, "// Verilog ROM file auto-generated from %s\n", filename);
-    fprintf(f, "//\n");
-    fprintf(f, "// Using as09, see https://github.com/mseminatore/as09\n");
-    fprintf(f, "//////////////////////////////////////////////////////////////////\n");
-    fprintf(f, "module rom\n");
-    fprintf(f, "(\n");
-
-    if (g_bSyncROM)
-        fprintf(f, "\t%s clk,\n", input_wire);
-
-    fprintf(f, "\t%s [%d : 0] addr,\n"
-        "\t%s [%d : 0] data\n"
-        ");\n\n",
-        input_wire,
-        addr_bits - 1,
-        output_reg,
-        data_bits - 1
-    );
-
-    if (g_bSyncROM)
-        fprintf(f, "\t// internal address register\n"
-            "\t%s [%d : 0] addr_reg;\n\n"
-            "\t//--------------------\n"
-            "\t// Sequential logic\n"
-            "\t//--------------------\n"
-            "\t%s\n"
-            "\t\taddr_reg <= addr;\n\n",
-            reg,
-            addr_bits - 1,
-            always_ff
-        );
-
-    fprintf(f, "\t//--------------------\n"
-        "\t// Combinational logic\n"
-        "\t//--------------------\n"
-        "\t%s\n",
-        always_comb
-    );
-
-    if (g_bSyncROM)
-        fprintf(f, "\t\tcase (addr_reg)\n");
-    else
-        fprintf(f, "\t\tcase (addr)\n");
-}
-
-//-------------------------
-// generate template epilog
-//-------------------------
-void epilog(FILE *f) 
-{
-    fputs("\t\tendcase\n", f);
-    fputs("endmodule\n", f);
-}
-
-//------------------------
-// generate ROM data
-//------------------------
-void romgen(const char *filename, FILE *fout, int addr_bits, int data_bits)
-{
-    int num;
-
-    prologue(filename, fout, addr_bits, data_bits);
-
-    // loop over the code and output Verilog
-    for (int i = 0; i < addr; i++)
-    {
-        num = code[i];
-        fprintf(fout, "\t\t\t%d'd%d: data = %d'h%X;\t// decimal: %d\n", addr_bits, i, data_bits, num, num);
-    }
-    
-    fprintf(fout, "\t\t\tdefault: data = %d'd0;\n", data_bits);
-
-    epilog(fout);
-}
-
 //------------------------
 // main entry point
 //------------------------
@@ -2318,16 +2299,24 @@ int main(int argc, char *argv[])
     // output hex code or rom file
     if (0 == err_count)
     {
+        Block block = { code, addr, origin_addr };
+
         if (g_bObject)
             write_object_file();
         else if (g_bROM)
-            romgen(infile, fout, ADDRESS_BITS, INSTRUCTION_BITS);
+        {
+            block.base = 0;     // offset in the ROM
+            write_verilog(fout, infile, &block, 1, g_bSystemV, g_bSyncROM);
+        }
         else if (g_bBinaryRom)
             write_bin_file();
         else if (g_bCompactFile)
             write_compact_file();
         else if (g_bHexFile)
-            write_hex_file();
+        {
+            write_hex_block(fout, &block);
+            write_hex_end(fout);
+        }
         else
             write_file();
 

@@ -32,3 +32,12 @@ run(${AR} r sect.a link1.o sect2.o)
 run(${LD} -b 0x1000 -u 0x4000 -o sections.out sect1.o sect.a)
 run(${AOUT2BIN} sections.out sections.bin)
 run(${CMAKE_COMMAND} -E compare_files sections.bin ${TESTS}/sections.bin)
+
+# high and low bytes of addresses, and the other output formats
+run(${AS09} -n -o parts1.o ${TESTS}/parts1.asm)
+run(${AS09} -n -o parts2.o ${TESTS}/parts2.asm)
+run(${LD} -b 0x1000 -o parts.out parts1.o parts2.o)
+run(${AOUT2BIN} -x parts.out parts.hex)
+run(${CMAKE_COMMAND} -E compare_files parts.hex ${TESTS}/parts.hex)
+run(${AOUT2BIN} -s linked.out linked.sv)
+run(${CMAKE_COMMAND} -E compare_files linked.sv ${TESTS}/linked.sv)

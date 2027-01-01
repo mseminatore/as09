@@ -2,7 +2,7 @@ TARGET = as09
 DEPS	= as09.h decb.h
 
 .PHONY: all test install clean
-OBJS	= as09.o aout.o hash.o
+OBJS	= as09.o output.o aout.o hash.o
 CFLAGS	= -I. -g -Wall
 LIBS	= -lm
 YACC 	= bison
@@ -13,10 +13,13 @@ all: $(TARGET) aout2bin
 $(TARGET): $(OBJS)
 	$(CC) $(CFLAGS) -o $@ $^ $(LIBS)
 
-aout2bin: aout2bin.c decb.h aout.o hash.o
-	$(CC) $(CFLAGS) -o $@ aout2bin.c aout.o hash.o
+aout2bin: aout2bin.c decb.h output.o aout.o hash.o
+	$(CC) $(CFLAGS) -o $@ aout2bin.c output.o aout.o hash.o
 
-as09.tab.c: as09.y as09.h decb.h
+output.o: output.c output.h
+	$(CC) $(CFLAGS) -c -o $@ output.c
+
+as09.tab.c: as09.y as09.h decb.h output.h
 	$(YACC) $(YFLAGS) as09.y
 
 as09.o:	as09.tab.c
@@ -56,3 +59,10 @@ test: all
 	./link_ld.out -b 0x1000 -u 0x4000 -o sections.out sect1.o sect.a
 	./aout2bin sections.out sections_bin.out
 	cmp sections_bin.out tests/sections.bin
+	./as09 -n -o parts1.o tests/parts1.asm
+	./as09 -n -o parts2.o tests/parts2.asm
+	./link_ld.out -b 0x1000 -o parts.out parts1.o parts2.o
+	./aout2bin -x parts.out parts_hex.out
+	diff parts_hex.out tests/parts.hex
+	./aout2bin -s linked.out linked_sv.out
+	diff linked_sv.out tests/linked.sv

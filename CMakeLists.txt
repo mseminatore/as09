@@ -42,10 +42,10 @@ endif()
 
 add_library(aout_lib STATIC aout/aout.c aout/hash/hash.c)
 
-add_executable(as09 as09.tab.c)
+add_executable(as09 as09.tab.c output.c)
 target_link_libraries(as09 aout_lib)
 
-add_executable(aout2bin aout2bin.c)
+add_executable(aout2bin aout2bin.c output.c)
 target_link_libraries(aout2bin aout_lib)
 
 # linker, dump and library tools from aout, used by the link test

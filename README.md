@@ -76,6 +76,11 @@ include a carriage-return.
 Other C-style operators that can be used in expressions include the bitwise 
 AND `&`, OR `|` and NOT `~` operators.
 
+Use `>` for the high byte of an address and `<` for the low byte, as in
+`LDA #>LABEL`. They apply to the whole expression, so `#>LABEL + 1` is the high
+byte of `LABEL + 1`. `LABEL/256` and `LABEL&255` do the same. Without the `#`, as
+in `LDA >LABEL`, they choose extended or direct addressing instead.
+
 # Using as09
 
 Using the assembler is straightforward. Here is a small example program for 
@@ -151,7 +156,15 @@ END START
 
 Build the linker with `make -C aout`. Use its full path, since most systems have
 another `ld`. The `aout2bin` tool, which is built with as09, makes a file that the
-CoCo can load with `LOADM`.
+CoCo can load with `LOADM`. It can also make the other formats that as09 does:
+
+```console
+% aout2bin -x program.out program.hex
+% aout2bin -s program.out program.sv
+```
+
+Use `-x` for Intel hex, `-r` for Verilog, `-s` for SystemVerilog, and add `-a` for
+an asynchronous ROM. The first byte of a ROM is the lowest address of the program.
 
 The linker decides where code goes, so `ORG` is not allowed in an object file.
 Call fixed addresses, such as ROM routines, with `JSR` rather than `BSR` or `LBSR`.
@@ -234,7 +247,7 @@ of the `test.asm` file vs. the baseline file `test.hex`. If there are any
 changes then a code generation error may have been introduced. The tests also
 link the object files from `tests/link1.asm` and `tests/link2.asm`, comparing the
 result to `tests/linked.txt` and `tests/linked.bin`,
-and do the same for programs with sections and libraries.
+and do the same for programs that use sections, libraries, and high and low bytes of addresses.
 
 The tests can be run via Make or CMake. For makefile usage:
 

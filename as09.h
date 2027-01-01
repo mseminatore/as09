@@ -103,6 +103,8 @@ typedef enum
     FIXUP_IMM16,
     FIXUP_REL8,
     FIXUP_REL16,
+    FIXUP_LOW8,
+    FIXUP_HIGH8,
     FIXUP_MAX
 } FIXUP_TYPE;
 
@@ -121,7 +123,12 @@ typedef struct
 {
     int value;
     int sym;                // symbol index, or SYM_xxx
+    int part;               // which part of the address, if not a constant
+    int literal;            // just a number, so its range can be checked
 } Expr;
+
+// parts of an address
+enum { PART_ALL, PART_LOW, PART_HIGH };
 
 // symbol structure def'n
 typedef struct
@@ -168,7 +175,9 @@ Expr expr_here(void);
 Expr expr_binary(Expr a, int op, Expr b);
 Expr expr_not(Expr e);
 int expr_const_value(Expr e);
+Expr expr_part(Expr e, int part);
 int expr_operand(Expr e, FIXUP_TYPE type);
+int expr_byte_operand(Expr e);
 void define_symbol(int symbol, int type, Expr e);
 void import_symbol(int symbol);
 void export_symbol(int symbol);
