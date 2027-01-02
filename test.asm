@@ -540,6 +540,20 @@ NEGSYM EQU 3
 NEGSYM2 EQU -NEGSYM
     LDA     #NEGSYM2
 
+    ; operators have the same order as in C
+    FCB     ~3+1            ; $FD
+    FCB     ~3*2            ; $F8
+    FCB     ~(3+1)          ; $FB
+    FCB     -~3+1           ; 5
+    FCB     1+~3            ; $FD
+    FCB     ~1&7|8          ; $0E
+    FCB     1|2&4           ; 1
+    FCB     4&2|1           ; 1
+    FCB     (1|2)&4         ; 0
+    FCB     1|2+4           ; 7
+    FCB     7&1+2           ; 3
+    FDB     ~3+1,1|2&4,~$FF&$1234|1     ; $FFFD, 1, $1201
+
     ; strings are separate from labels, and keep their case
     FCC     'StrLabel','A','STRLABEL'
 STRLABEL:

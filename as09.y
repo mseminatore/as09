@@ -982,11 +982,12 @@ void emit_data_word(Expr e)
 %destructor { free($$); } STRING
 
 %nonassoc BYTE_PART
-%right '!' '~'
-%left '&' '|'
+/* the same order as C, lowest first */
+%left '|'
+%left '&'
 %left '+' '-'
 %left '*' '/'
-%right NEGATE    /* minus before an operand */
+%right '~' NEGATE   /* NEGATE is a minus before an operand */
 
 %token EQU INCLUDE SET
 %token <symbol> ID

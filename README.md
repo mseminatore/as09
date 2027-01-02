@@ -79,7 +79,9 @@ character processing in strings. For example, use `\r` in a string to
 include a carriage-return.
 
 Other C-style operators that can be used in expressions include the bitwise 
-AND `&`, OR `|` and NOT `~` operators.
+AND `&`, OR `|` and NOT `~` operators. Operators are applied in the same order as in C:
+`~` and a minus sign before a value first, then `*` and `/`, `+` and `-`, `&`, and
+finally `|`. Use parentheses to change this.
 
 A minus sign can also be used before a symbol or parentheses, as in `LDA #-COUNT` or
 `LEAX -(SIZE+1),X`. The value must already be known, so it can't be used with a label
