@@ -56,12 +56,21 @@ target_link_libraries(aout_dump aout_lib)
 add_executable(aout_ar aout/ar/main.c)
 
 # library for linked programs
+set(lib09_objects)
+set(lib09_depends)
+foreach(name clrbss heap print printdec printhex getline)
+    set(source ${PROJECT_SOURCE_DIR}/lib/${name}.asm)
+    add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/${name}.o
+        COMMAND as09 -n -o ${name}.o ${source}
+        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+        DEPENDS as09 ${source})
+    list(APPEND lib09_objects ${name}.o)
+    list(APPEND lib09_depends ${CMAKE_CURRENT_BINARY_DIR}/${name}.o)
+endforeach()
 add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/lib09.a
-    COMMAND as09 -n -o clrbss.o ${PROJECT_SOURCE_DIR}/lib/clrbss.asm
-    COMMAND as09 -n -o heap.o ${PROJECT_SOURCE_DIR}/lib/heap.asm
-    COMMAND aout_ar r lib09.a clrbss.o heap.o
+    COMMAND aout_ar r lib09.a ${lib09_objects}
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
-    DEPENDS as09 aout_ar ${PROJECT_SOURCE_DIR}/lib/clrbss.asm ${PROJECT_SOURCE_DIR}/lib/heap.asm)
+    DEPENDS aout_ar ${lib09_depends})
 add_custom_target(lib09 ALL DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/lib09.a)
 
 add_test(NAME link COMMAND ${CMAKE_COMMAND}

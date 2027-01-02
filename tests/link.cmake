@@ -48,6 +48,12 @@ run(${LD} -b 0x3f00 -o heap.out heap_test.o lib09.a)
 run(${AOUT2BIN} -x heap.out heap.hex)
 run(${CMAKE_COMMAND} -E compare_files heap.hex ${TESTS}/heap.hex)
 
+# text input and output with the library
+run(${AS09} -n -o text_test.o ${TESTS}/text.asm)
+run(${LD} -b 0x3f00 -o text.out text_test.o lib09.a)
+run(${AOUT2BIN} -x text.out text.hex)
+run(${CMAKE_COMMAND} -E compare_files text.hex ${TESTS}/text.hex)
+
 # high and low bytes of addresses, and the other output formats
 run(${AS09} -n -o parts1.o ${TESTS}/parts1.asm)
 run(${AS09} -n -o parts2.o ${TESTS}/parts2.asm)

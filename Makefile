@@ -17,11 +17,12 @@ aout2bin: aout2bin.c decb.h output.o aout.o hash.o
 	$(CC) $(CFLAGS) -o $@ aout2bin.c output.o aout.o hash.o
 
 # library for linked programs
-lib09.a: lib/clrbss.asm lib/heap.asm $(TARGET) link_ar.out
-	./as09 -n -o clrbss.o lib/clrbss.asm
-	./as09 -n -o heap.o lib/heap.asm
+LIB09 = clrbss heap print printdec printhex getline
+
+lib09.a: $(LIB09:%=lib/%.asm) $(TARGET) link_ar.out
+	for f in $(LIB09); do ./as09 -n -o $$f.o lib/$$f.asm || exit 1; done
 	rm -f $@
-	./link_ar.out r $@ clrbss.o heap.o
+	./link_ar.out r $@ $(LIB09:%=%.o)
 
 link_ar.out: aout/ar/main.c
 	$(CC) $(CFLAGS) -o $@ aout/ar/main.c
@@ -80,6 +81,10 @@ test: all
 	./link_ld.out -b 0x3f00 -o heap.out heap_test.o lib09.a
 	./aout2bin -x heap.out heap_hex.out
 	diff heap_hex.out tests/heap.hex
+	./as09 -n -o text_test.o tests/text.asm
+	./link_ld.out -b 0x3f00 -o text.out text_test.o lib09.a
+	./aout2bin -x text.out text_hex.out
+	diff text_hex.out tests/text.hex
 	./as09 -n -o parts1.o tests/parts1.asm
 	./as09 -n -o parts2.o tests/parts2.asm
 	./link_ld.out -b 0x1000 -o parts.out parts1.o parts2.o

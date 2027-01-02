@@ -366,6 +366,40 @@ are freed. Like `free()` in C, `FREE` can't detect a wrong address or a block th
 already freed, which damages the list of free memory. Don't call these routines from an
 interrupt handler if the main program uses them too.
 
+### Text input and output
+
+These routines in `lib09.a` use BASIC's ROM, so they need it to be present and the `DP`
+register to be 0, as they are when BASIC starts a program:
+
+Routine | Input | Result
+------- | ----- | ------
+PRINT | `X` = string that ends with a zero byte | prints it
+PRINTDEC | `D` = number | prints it in decimal, unsigned
+PRINTHEX | `D` = number | prints it as four hex digits
+GETLINE | `X` = buffer, `B` = its size | reads a line, `B` = its length
+
+```asm
+  IMPORT PRINT, GETLINE
+START:
+  LDX #ASK
+  JSR PRINT
+  LDX #NAME
+  LDB #21           ; up to 20 characters and a zero byte
+  JSR GETLINE
+  BCS QUIT          ; BREAK was pressed
+  JSR PRINT
+QUIT:
+  RTS
+ASK: FCZ "NAME? "
+  SECTION BSS
+NAME: RMB 21
+END START
+```
+
+`GETLINE` shows what is typed, and the left arrow deletes the last character. The line ends
+with a zero byte instead of ENTER. Use `\r` in a string to start a new line. Other registers
+are kept, except `CC`.
+
 ### Map files
 
 Use the linker's `-m` option to find out where everything is, for example to set a
@@ -435,7 +469,7 @@ of the `test.asm` file vs. the baseline file `test.hex`. If there are any
 changes then a code generation error may have been introduced. The tests also
 link the object files from `tests/link1.asm` and `tests/link2.asm`, comparing the
 result to `tests/linked.txt` and `tests/linked.bin`,
-and do the same for programs that use sections, libraries, `CLRBSS`, `ALLOC`, map files, and high and low bytes of addresses.
+and do the same for programs that use sections, libraries, `CLRBSS`, `ALLOC`, `GETLINE`, map files, and high and low bytes of addresses.
 Listing files are compared to `tests/listing.lst`, `tests/sect1.lst` and `tests/macro.lst`,
 and error messages to `tests/errors.txt`.
 
