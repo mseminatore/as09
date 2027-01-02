@@ -11,7 +11,7 @@
 // constant decls
 //-----------------
 #define APP_NAME "as09"
-#define APP_VER "0.5.3"
+#define APP_VER "0.9.0"
 
 #define DONE 0
 

@@ -42,6 +42,12 @@ run(${AOUT2BIN} -x bss.out bss.hex)
 run(${CMAKE_COMMAND} -E compare_files bss.hex ${TESTS}/bss.hex)
 run(${CMAKE_COMMAND} -E compare_files bss_map.out ${TESTS}/bss_map.txt)
 
+# allocating memory with the library
+run(${AS09} -n -o heap_test.o ${TESTS}/heap.asm)
+run(${LD} -b 0x3f00 -o heap.out heap_test.o lib09.a)
+run(${AOUT2BIN} -x heap.out heap.hex)
+run(${CMAKE_COMMAND} -E compare_files heap.hex ${TESTS}/heap.hex)
+
 # high and low bytes of addresses, and the other output formats
 run(${AS09} -n -o parts1.o ${TESTS}/parts1.asm)
 run(${AS09} -n -o parts2.o ${TESTS}/parts2.asm)

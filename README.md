@@ -332,6 +332,40 @@ START:
 This is for programs above BASIC's own memory, for example after `CLEAR 200,&H3EFF` for one
 at `$3F00`, as BASIC's stack is then below the program.
 
+### Allocating memory
+
+`lib09.a` also has routines to allocate and free blocks of memory. Call `HEAPINIT` once, after
+`CLRBSS` if you use that, to set the memory they manage:
+
+```asm
+  IMPORT HEAPINIT, ALLOC, FREE, BSS_END
+START:
+  LDX #BSS_END      ; first address
+  LDD $74
+  SUBD #BSS_END-1   ; size
+  JSR HEAPINIT
+
+  LDD #100          ; bytes needed
+  JSR ALLOC
+  BEQ FULL          ; not enough memory
+  STX BUFFER
+  ...
+  LDX BUFFER
+  JSR FREE
+```
+
+Routine | Input | Result
+------- | ----- | ------
+HEAPINIT | `X` = first address, `D` = size | 
+ALLOC | `D` = size | `X` = address, or 0 with the zero flag set if there is no room
+FREE | `X` = address from `ALLOC`, or 0 to do nothing |
+
+Other registers are kept, except `CC`. The memory is not cleared. Each block uses 2 more
+bytes than you ask for, and at least 4. Blocks next to each other are joined when they
+are freed. Like `free()` in C, `FREE` can't detect a wrong address or a block that was
+already freed, which damages the list of free memory. Don't call these routines from an
+interrupt handler if the main program uses them too.
+
 ### Map files
 
 Use the linker's `-m` option to find out where everything is, for example to set a
@@ -401,7 +435,7 @@ of the `test.asm` file vs. the baseline file `test.hex`. If there are any
 changes then a code generation error may have been introduced. The tests also
 link the object files from `tests/link1.asm` and `tests/link2.asm`, comparing the
 result to `tests/linked.txt` and `tests/linked.bin`,
-and do the same for programs that use sections, libraries, `CLRBSS`, map files, and high and low bytes of addresses.
+and do the same for programs that use sections, libraries, `CLRBSS`, `ALLOC`, map files, and high and low bytes of addresses.
 Listing files are compared to `tests/listing.lst`, `tests/sect1.lst` and `tests/macro.lst`,
 and error messages to `tests/errors.txt`.
 

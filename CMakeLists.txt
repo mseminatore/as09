@@ -58,9 +58,10 @@ add_executable(aout_ar aout/ar/main.c)
 # library for linked programs
 add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/lib09.a
     COMMAND as09 -n -o clrbss.o ${PROJECT_SOURCE_DIR}/lib/clrbss.asm
-    COMMAND aout_ar r lib09.a clrbss.o
+    COMMAND as09 -n -o heap.o ${PROJECT_SOURCE_DIR}/lib/heap.asm
+    COMMAND aout_ar r lib09.a clrbss.o heap.o
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
-    DEPENDS as09 aout_ar ${PROJECT_SOURCE_DIR}/lib/clrbss.asm)
+    DEPENDS as09 aout_ar ${PROJECT_SOURCE_DIR}/lib/clrbss.asm ${PROJECT_SOURCE_DIR}/lib/heap.asm)
 add_custom_target(lib09 ALL DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/lib09.a)
 
 add_test(NAME link COMMAND ${CMAKE_COMMAND}
