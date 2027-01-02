@@ -1,8 +1,8 @@
-# Builds names.bin from two source files and the as09 library.
+# Builds names.bin from three source files and the as09 library.
 # For your own program, change PROGRAM and OBJS
 
 PROGRAM	= names
-OBJS	= names.o list.o
+OBJS	= names.o list.o store.o
 ORIGIN	= 0x3f00
 
 AS09	= ../as09

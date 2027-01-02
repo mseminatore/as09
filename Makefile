@@ -18,7 +18,7 @@ aout2bin: aout2bin.c decb.h output.o aout.o hash.o
 
 # library for linked programs
 LIB09 = clrbss heap print printdec printhex getline \
-	mult16 div16 parsenum strcmp copymem random
+	mult16 div16 parsenum strcmp copymem random diskfile
 
 lib09.a: $(LIB09:%=lib/%.asm) $(TARGET) link_ar.out
 	for f in $(LIB09); do ./as09 -n -o $$f.o lib/$$f.asm || exit 1; done
@@ -90,9 +90,14 @@ test: all
 	./link_ld.out -b 0x3f00 -o math.out math.o lib09.a
 	./aout2bin -x math.out math_hex.out
 	diff math_hex.out tests/math.hex
+	./as09 -n -o disk.o tests/disk.asm
+	./link_ld.out -b 0x3f00 -o disk.out disk.o lib09.a
+	./aout2bin -x disk.out disk_hex.out
+	diff disk_hex.out tests/disk.hex
 	./as09 -n -o names.o examples/names.asm
 	./as09 -n -o list.o examples/list.asm
-	./link_ld.out -b 0x3f00 -o names.out names.o list.o lib09.a
+	./as09 -n -o store.o examples/store.asm
+	./link_ld.out -b 0x3f00 -o names.out names.o list.o store.o lib09.a
 	./as09 -n -o parts1.o tests/parts1.asm
 	./as09 -n -o parts2.o tests/parts2.asm
 	./link_ld.out -b 0x1000 -o parts.out parts1.o parts2.o

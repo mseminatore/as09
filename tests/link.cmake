@@ -60,10 +60,17 @@ run(${LD} -b 0x3f00 -o math.out math.o lib09.a)
 run(${AOUT2BIN} -x math.out math.hex)
 run(${CMAKE_COMMAND} -E compare_files math.hex ${TESTS}/math.hex)
 
+# disk files with the library
+run(${AS09} -n -o disk.o ${TESTS}/disk.asm)
+run(${LD} -b 0x3f00 -o disk.out disk.o lib09.a)
+run(${AOUT2BIN} -x disk.out disk.hex)
+run(${CMAKE_COMMAND} -E compare_files disk.hex ${TESTS}/disk.hex)
+
 # the example program, which only has to link
 run(${AS09} -n -o names.o ${TESTS}/../examples/names.asm)
 run(${AS09} -n -o list.o ${TESTS}/../examples/list.asm)
-run(${LD} -b 0x3f00 -o names.out names.o list.o lib09.a)
+run(${AS09} -n -o store.o ${TESTS}/../examples/store.asm)
+run(${LD} -b 0x3f00 -o names.out names.o list.o store.o lib09.a)
 
 # high and low bytes of addresses, and the other output formats
 run(${AS09} -n -o parts1.o ${TESTS}/parts1.asm)

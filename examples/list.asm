@@ -5,6 +5,7 @@
 ;---------------------------------------------
     IMPORT ALLOC, FREE, PRINT, PRINTDEC     ; in lib09.a
     EXPORT ADDNAME, SHOWNAMES, FREENAMES
+    EXPORT FIRST                            ; for store.asm
 
     SECTION BSS             ; all 0 at the start
 FIRST:
@@ -26,13 +27,12 @@ NEWLINE:
 ;---------------------------------------------
 ; add a name to the end of the list
 ;
-; X = name, B = its length
+; X = name, D = its length
 ; returns with Z set if there is no memory left
 ;---------------------------------------------
 ADDNAME:
     PSHS    D,X,Y,U
     TFR     X,Y
-    CLRA
     ADDD    #3              ; next address and zero byte
     JSR     ALLOC
     BEQ     ADDED

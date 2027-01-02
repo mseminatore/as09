@@ -24,7 +24,7 @@ Verilog. Finally, the `-x` option will generate an Intel format `.hex` file.
 
 The assembler is routinely built and tested on Windows, Mac, Linux and RPi. It
 has been proven through compilation and execution of significant assembly 
-language code bases on both the [XROAR](https://colorcomputerarchive.com/xroar-online/) emulator and working CoCo 1 machines.
+language code bases on both the [XROAR](https://colorcomputerarchive.com/xroar-online/) emulator, my [emu09](https://github.com/mseminatore/emu09) emulator and working CoCo 1 machines.
 
 > If you find any code generation bugs please report them!
 
@@ -474,11 +474,53 @@ Numbers are unsigned and strings end with a zero byte. Other registers are kept,
   JSR DIV16         ; the remainder in X
 ```
 
+### Disk files
+
+These routines load, save and delete whole files on Disk BASIC disks:
+
+Routine | Input | Result
+------- | ----- | ------
+LOADFILE | `X` = name, `Y` = where to load it, `D` = most bytes | `D` = size
+SAVEFILE | `X` = name, `Y` = data, `D` = size in bytes | replaces the file if there is one
+DELFILE | `X` = name |
+
+```asm
+  LDX #NAME
+  LDY #LEVEL
+  LDD #1000         ; size of LEVEL
+  JSR LOADFILE
+  BCS FAILED
+  ...
+NAME: FCZ "LEVEL1/DAT"
+```
+
+The extension is `DAT` if there is none, and a drive can follow as in `"LEVEL1/DAT:1"`.
+Names are converted to upper case. BASIC can read the files and the other way around, and
+any type of file can be loaded, but a `.BIN` file includes its load addresses.
+
+If carry is set, `D` has the reason:
+
+`D` | Reason
+--- | ------
+1 | disk error, for example if it is write protected or damaged
+2 | there is no such file
+3 | the file is larger than the memory for it, or the disk is full
+4 | the directory is full
+5 | invalid name
+6 | there is no Disk BASIC
+
+- `SAVEFILE` writes the new file before it removes the old one. An error or power failure
+  doesn't destroy the old one, but the disk needs room for both.
+- Don't use these while a BASIC program has files open on the same disk.
+- They need `DP` to be 0, use 546 bytes of `BSS`, and leave interrupts enabled. Other registers
+  are kept, except `CC`.
+
 ### Example program
 
-The `examples` folder has a complete program in two source files, which reads names into a
-linked list and prints them. Its Makefile assembles and links them with `lib09.a`, and
-converts the result to `names.bin`. It also writes listings and a map file:
+The `examples` folder has a complete program in three source files. It reads names into a
+linked list, prints them, and keeps them in the file `NAMES/DAT` for the next time. Its
+Makefile assembles and links them with `lib09.a`, and converts the result to `names.bin`. It
+also writes listings and a map file:
 
 ```console
 % make -C examples

@@ -1,13 +1,17 @@
 ;---------------------------------------------
 ; Example program: type some names, then see
-; them as a numbered list
+; them as a numbered list. They are kept in the
+; file NAMES/DAT, for the next time
 ;
-; The list itself is in list.asm. The Makefile
-; links both with the routines in lib09.a
+; The list itself is in list.asm, and store.asm
+; loads and saves it. The Makefile links these
+; with the routines in lib09.a
 ;---------------------------------------------
-    IMPORT CLRBSS, HEAPINIT, GETLINE, PRINT ; in lib09.a
+    IMPORT CLRBSS, HEAPINIT                 ; in lib09.a
+    IMPORT GETLINE, PRINT, PRINTDEC
     IMPORT BSS_END                          ; defined by the linker
     IMPORT ADDNAME, SHOWNAMES, FREENAMES    ; in list.asm
+    IMPORT LOADNAMES, SAVENAMES             ; in store.asm
     EXPORT START
 
 MEMTOP EQU $74              ; BASIC keeps the last address of RAM here
@@ -27,6 +31,17 @@ SETHEAP:
     SUBD    #BSS_END-1
     JSR     HEAPINIT
 
+    JSR     LOADNAMES
+    BCC     LOADED
+    CMPD    #2              ; no file yet
+    BEQ     WELCOME
+    CMPD    #6              ; no Disk BASIC, but it still works
+    BEQ     WELCOME
+    LDX     #CANTLOAD       ; stop, so that the file isn't replaced
+    BRA     ERROR
+LOADED:
+    JSR     SHOWNAMES
+WELCOME:
     LDX     #HELLO
     JSR     PRINT
 READ:
@@ -35,26 +50,64 @@ READ:
     LDX     #LINE
     LDB     #LINESIZE
     JSR     GETLINE
-    TSTB                    ; an empty line or BREAK is the end
-    BEQ     SHOW
+    BCS     QUIT            ; BREAK, so don't save
+    TSTB
+    BEQ     SHOW            ; an empty line is the end
+    LDA     ,X
+    CMPA    #'*'
+    BEQ     ERASE
+    CLRA                    ; D = length
     JSR     ADDNAME
-    BNE     READ
+    BEQ     ISFULL
+    BRA     CHANGE
+ERASE:
+    JSR     FREENAMES
+CHANGE:
+    LDA     #1
+    STA     CHANGED
+    BRA     READ
+ISFULL:
     LDX     #FULL
     JSR     PRINT
 SHOW:
     JSR     SHOWNAMES
+    TST     CHANGED
+    BEQ     QUIT
+    JSR     SAVENAMES
+    LDX     #CANTSAVE
+    BCS     ERROR
+    LDX     #SAVED
+    JSR     PRINT
+QUIT:
     JSR     FREENAMES
     RTS                     ; back to BASIC
 
+ERROR:                      ; X = message, D = reason
+    JSR     PRINT
+    JSR     PRINTDEC
+    LDX     #NEWLINE
+    JSR     PRINT
+    BRA     QUIT
+
     SECTION DATA
 HELLO:
-    FCZ     "TYPE SOME NAMES, AND JUST ENTER\rWHEN YOU ARE DONE.\r"
+    FCZ     "TYPE SOME NAMES, AND JUST ENTER\rTO SAVE THEM. * ERASES THE LIST\rAND BREAK QUITS WITHOUT SAVING.\r"
 PROMPT:
     FCZ     "NAME? "
 FULL:
     FCZ     "OUT OF MEMORY\r"
+SAVED:
+    FCZ     "SAVED\r"
+CANTLOAD:
+    FCZ     "CAN'T LOAD NAMES, ERROR "
+CANTSAVE:
+    FCZ     "CAN'T SAVE NAMES, ERROR "
+NEWLINE:
+    FCZ     "\r"
 
     SECTION BSS
 LINE:
     RMB     LINESIZE
+CHANGED:
+    RMB     1               ; not 0 if the file has to be written
 END START
