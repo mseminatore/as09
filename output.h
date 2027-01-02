@@ -18,6 +18,9 @@ typedef struct
     int base;               // address, or offset from the start of a ROM
 } Block;
 
+// change addresses to offsets from the lowest one, for a ROM
+void make_offsets(Block *blocks, int count);
+
 // Intel hex, write any number of blocks and then the end
 void write_hex_block(FILE *f, const Block *block);
 void write_hex_end(FILE *f);

@@ -144,14 +144,7 @@ int main(int argc, char *argv[])
 
     if (format == 'r')
     {
-        // the ROM starts at the lowest address
-        int start = count == 0 ? 0 : blocks[0].base;
-        if (count == 2 && blocks[1].base < start)
-            start = blocks[1].base;
-
-        for (int i = 0; i < count; i++)
-            blocks[i].base -= start;
-
+        make_offsets(blocks, count);
         write_verilog(f, infile, blocks, count, system_verilog, synchronous);
     }
     else if (format == 'x')

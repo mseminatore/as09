@@ -31,7 +31,7 @@ void listing_remove_char(int line);
 // It and the size are only used by LISTING_CODE
 void listing_add_statement(int line, LISTING_TYPE type, char section, int value, const uint8_t *code, int size);
 
-void listing_write(FILE *f, int origin);
+void listing_write(FILE *f);
 void listing_free(void);
 
 #endif  // __LISTING_H

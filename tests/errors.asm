@@ -59,6 +59,10 @@ OPERANDS MACRO
     LDA #-(200)
     LDX #-UNDEF6        ; must be known
     LDX UNDEF4
+    ORG UNDEF7              ; must be known
+    ORG $10000
+    ORG 1                   ; not empty, so this overlaps
+    NOP
     LDA END                 ; doesn't end the source
     LDQ #2
     IF 1                    ; no ENDIF

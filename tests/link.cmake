@@ -54,6 +54,12 @@ run(${LD} -b 0x3f00 -o text.out text_test.o lib09.a)
 run(${AOUT2BIN} -x text.out text.hex)
 run(${CMAKE_COMMAND} -E compare_files text.hex ${TESTS}/text.hex)
 
+# numbers and memory with the library
+run(${AS09} -n -o math.o ${TESTS}/math.asm)
+run(${LD} -b 0x3f00 -o math.out math.o lib09.a)
+run(${AOUT2BIN} -x math.out math.hex)
+run(${CMAKE_COMMAND} -E compare_files math.hex ${TESTS}/math.hex)
+
 # the example program, which only has to link
 run(${AS09} -n -o names.o ${TESTS}/../examples/names.asm)
 run(${AS09} -n -o list.o ${TESTS}/../examples/list.asm)
@@ -74,10 +80,13 @@ set(directory ${TESTS})
 run(${AS09} -l ${build}/listing.lst -o ${build}/listing.out listing.asm)
 run(${AS09} -n -l ${build}/sect1.lst -o ${build}/sect1.o sect1.asm)
 run(${AS09} -D DEBUG -DSIZE=0x20 -l ${build}/macro.lst -o ${build}/macro.out macro.asm)
+run(${AS09} -b -l ${build}/org.lst -o ${build}/org.bin org.asm)
 set(directory ${build})
 run(${CMAKE_COMMAND} -E compare_files listing.lst ${TESTS}/listing.lst)
 run(${CMAKE_COMMAND} -E compare_files sect1.lst ${TESTS}/sect1.lst)
 run(${CMAKE_COMMAND} -E compare_files macro.lst ${TESTS}/macro.lst)
+run(${CMAKE_COMMAND} -E compare_files org.lst ${TESTS}/org.lst)
+run(${CMAKE_COMMAND} -E compare_files org.bin ${TESTS}/org.bin)
 
 # error messages, and the output file must not change
 file(WRITE errors.out "previous")

@@ -58,7 +58,8 @@ add_executable(aout_ar aout/ar/main.c)
 # library for linked programs
 set(lib09_objects)
 set(lib09_depends)
-foreach(name clrbss heap print printdec printhex getline)
+foreach(name clrbss heap print printdec printhex getline
+        mult16 div16 parsenum strcmp copymem random)
     set(source ${PROJECT_SOURCE_DIR}/lib/${name}.asm)
     add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/${name}.o
         COMMAND as09 -n -o ${name}.o ${source}

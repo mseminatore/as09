@@ -54,7 +54,12 @@ uint16_t text_size = 0;             // sizes of the sections, except that
 uint16_t data_size = 0;             // addr is the size of the current one
 uint16_t bss_size = 0;
 uint16_t direct_page_addr = 0;
-uint16_t origin_addr = 0;
+int origin_addr = 0;                // add this to addr to get the address. Can be negative
+int start_set = FALSE;              // did END give the start address?
+
+// one for each ORG that has anything after it
+Region regions[MAX_REGIONS];
+int region_count = 1;               // the first is for code before any ORG
 uint16_t start_addr = 0;
 
 // symbol table
@@ -477,16 +482,17 @@ void emit(uint8_t v)
         return;
     }
 
-    if (addr >= MAX_CODE)
+    if (addr >= MAX_CODE || addr + origin_addr > 0xFFFF)
     {
         if (!code_overflow)
-            yyerror("program too large");
+            yyerror(addr >= MAX_CODE ? "program too large" : "program continues past address $FFFF");
         code_overflow = TRUE;
         return;
     }
 
     code[addr] = v;
     addr++;
+    regions[region_count - 1].has_code = TRUE;
 }
 
 //----------------------------------------------
@@ -496,11 +502,56 @@ void reserve(int count)
 {
     int limit = code ? MAX_CODE : 0xFFFF;
 
+    if (limit > 0x10000 - origin_addr)
+        limit = 0x10000 - origin_addr;
     if (count < 0 || count > limit - addr)
         yyerror("invalid size");
     else
         addr += count;
     statement_type = LISTING_ADDRESS;
+}
+
+//----------------------------------------------
+// ORG, continue at another address
+//----------------------------------------------
+void set_origin(Expr e)
+{
+    if (g_bObject)
+    {
+        yyerror("ORG not allowed in object file");
+        return;
+    }
+
+    int address = expr_const_value(e);
+    if (e.sym != SYM_NONE)
+        return;
+    if (address < 0 || address > 0xFFFF)
+    {
+        yyerror("invalid address");
+        return;
+    }
+
+    // start another region, unless there is nothing in this one or
+    // it continues at the same address
+    if (address != addr + origin_addr && addr != regions[region_count - 1].start)
+    {
+        if (region_count >= MAX_REGIONS)
+        {
+            yyerror("too many ORGs");
+            return;
+        }
+        region_count++;
+    }
+
+    Region *region = &regions[region_count - 1];
+    if (address != addr + origin_addr || region->start == addr)
+    {
+        region->start = addr;
+        region->position = error_position();
+        region->origin = origin_addr = address - addr;
+        code_overflow = FALSE;
+    }
+    LOG("ORG set to $%04X\n", address);
 }
 
 //----------------------------------------------
@@ -549,9 +600,9 @@ void end_statement(int line)
         if (statement_type == LISTING_VALUE)
             listing_add_statement(line, LISTING_VALUE, LISTING_NO_SECTION, statement_value, NULL, 0);
         else if (statement_type == LISTING_ADDRESS)
-            listing_add_statement(line, LISTING_ADDRESS, section_letter(current_section), statement_addr, NULL, 0);
+            listing_add_statement(line, LISTING_ADDRESS, section_letter(current_section), statement_addr + origin_addr, NULL, 0);
         else if (addr != statement_addr)
-            listing_add_statement(line, LISTING_CODE, section_letter(current_section), statement_addr, code, addr - statement_addr);
+            listing_add_statement(line, LISTING_CODE, section_letter(current_section), statement_addr + origin_addr, code + statement_addr, addr - statement_addr);
     }
 
     statement_type = LISTING_CODE;
@@ -890,7 +941,7 @@ void rel_branch(BRANCH_TYPE branch_dist, int op, Expr dest)
 
     // the distance within a section is known, otherwise this needs a fixup
     int dest_addr = dest.sym == current_section ? dest.value : expr_operand(dest, FIXUP_IMM16);
-    int rel_offset = dest_addr - (addr + origin_addr);
+    int rel_offset = (int16_t)(dest_addr - (addr + origin_addr));     // addresses wrap
 
     if (branch_dist == BR_SHORT)
     {
@@ -1020,7 +1071,7 @@ file: lines end
 
 end:
     | END
-    | END ID    { if (symbols[$2].bad_definition) ; else if (symbols[$2].type != ST_LABEL) yyerror("undefined label"); else if (g_bObject && symbols[$2].section != SYM_TEXT) yyerror("entry point must be in the TEXT section"); symbols[$2].refd++; start_addr = /*origin_addr +*/ symbols[$2].value; LOG("start addr set to '%s' ($%04X)\n", symbols[$2].name, start_addr);}
+    | END ID    { if (symbols[$2].bad_definition) ; else if (symbols[$2].type != ST_LABEL) yyerror("undefined label"); else if (g_bObject && symbols[$2].section != SYM_TEXT) yyerror("entry point must be in the TEXT section"); symbols[$2].refd++; start_addr = symbols[$2].value; start_set = TRUE; LOG("start addr set to '%s' ($%04X)\n", symbols[$2].name, start_addr);}
     ;
 
 lines:
@@ -1282,7 +1333,7 @@ instruction: ABX    { emit(0x3A); }
     | TST op8                       { emit(opcodes[OP_TST].ops[$2]); write_inb(); }
 
     | SETDP byte_expr   { direct_page_addr = LOBYTE(expr_const_value($2)); LOG("DP set to $%02X\n", direct_page_addr); }
-    | ORG NUMBER        { if (g_bObject) yyerror("ORG not allowed in object file"); if (origin_addr != 0) yyerror("origin already set"); start_addr = origin_addr = $2; LOG("ORG set to $%04X\n", origin_addr); }
+    | ORG word_expr     { set_origin($2); }
     | FCB bytes
     | FDB words         {  }
     | FCC strings
@@ -1957,6 +2008,7 @@ int add_fixup(int symbol, int addend, int addr, FIXUP_TYPE type)
     fixups[fixup_count].addend      = addend;
     fixups[fixup_count].section     = current_section;
     fixups[fixup_count].addr        = addr;
+    fixups[fixup_count].origin      = origin_addr;
     fixups[fixup_count].type        = type;
     fixups[fixup_count].position    = error_position();
 
@@ -2139,17 +2191,12 @@ void apply_fixups()
         {
             value -= size;
             if (!relocate)
-                value -= f->addr + origin_addr;
+                value -= f->addr + f->origin;
+            value = (int16_t)value;     // addresses wrap
 
             if (size == 1 && (value < -128 || value > 127))
             {
                 fixup_error(f, "rel branch BYTE OVERFLOW");
-                continue;
-            }
-
-            if (value < -32768 || value > 32767)
-            {
-                fixup_error(f, "relative branch WORD OVERFLOW");
                 continue;
             }
         }
@@ -3300,20 +3347,29 @@ int recover_from_error(void)
 //------------------------
 // write out code ascii
 //------------------------
-void write_file()
+void write_file(const Block *blocks, int count)
 {
-    for (int i = 0; i < addr; i++)
-        fprintf(fout, "%02X\n", code[i]);
+    int next = blocks[0].base;
+
+    for (int b = 0; b < count; b++)
+    {
+        // $readmemh() continues at the address after an @
+        if (blocks[b].base != next)
+            fprintf(fout, "@%04X\n", blocks[b].base);
+        for (int i = 0; i < blocks[b].size; i++)
+            fprintf(fout, "%02X\n", blocks[b].data[i]);
+        next = blocks[b].base + blocks[b].size;
+    }
 }
 
 //-------------------------
 // write compact code ascii
 //-------------------------
-void write_compact_file()
+void write_compact_file(const Block *block)
 {
-    for (int i = 0; i < addr; i++)
+    for (int i = 0; i < block->size; i++)
     {
-        fprintf(fout, "%02X", code[i]);
+        fprintf(fout, "%02X", block->data[i]);
         if (i != 0 && ((i+1) % 16) == 0)
             fputc('\n', fout);
     }
@@ -3322,22 +3378,24 @@ void write_compact_file()
 //-------------------------
 // write out DECB .bin file
 //-------------------------
-void write_bin_file()
+void write_bin_file(const Block *blocks, int count)
 {
     BinFileHeader pre;
     BinFileTail post;
-
-    pre.zeros = 0;
-    pre.length = htons(addr);
-    pre.start = htons(origin_addr);
 
     post.ones = 255;
     post.zeros = 0;
     post.exec = htons(start_addr);
 
     // write_output() checks for errors
-    fwrite(&pre, sizeof(pre), 1, fout);
-    fwrite(code, 1, addr, fout);
+    for (int i = 0; i < count; i++)
+    {
+        pre.zeros = 0;
+        pre.length = htons((uint16_t)blocks[i].size);
+        pre.start = htons((uint16_t)blocks[i].base);
+        fwrite(&pre, sizeof(pre), 1, fout);
+        fwrite(blocks[i].data, 1, blocks[i].size, fout);
+    }
     fwrite(&post, sizeof(post), 1, fout);
 }
 
@@ -3386,13 +3444,55 @@ void add_object_symbols()
 }
 
 //------------------------
+// get the code to write,
+// returns how many blocks
+//------------------------
+int get_blocks(Block *blocks)
+{
+    const Region *from[MAX_REGIONS];
+    int count = 0;
+
+    for (int i = 0; i < region_count; i++)
+    {
+        const Region *r = &regions[i];
+        int end = i + 1 < region_count ? regions[i + 1].start : addr;
+
+        // space that is only reserved isn't loaded
+        if (!r->has_code && region_count > 1)
+            continue;
+
+        blocks[count].data = code + r->start;
+        blocks[count].size = end - r->start;
+        blocks[count].base = r->start + r->origin;
+
+        for (int j = 0; j < count; j++)
+        {
+            if (blocks[count].base < blocks[j].base + blocks[j].size && blocks[j].base < blocks[count].base + blocks[count].size)
+            {
+                fprintf(stderr, "ERROR: code after ORG in file '%s' line %d overlaps other code\n", r->position.filename, r->position.lineno);
+                show_macro_calls(r->position);
+                err_count++;
+                break;
+            }
+        }
+        from[count++] = r;
+    }
+
+    if (g_bCompactFile && count > 1)
+    {
+        fprintf(stderr, "ERROR: -c output has no addresses, so the code can't continue at another one in file '%s' line %d\n",
+            from[1]->position.filename, from[1]->position.lineno);
+        err_count++;
+    }
+    return count;
+}
+
+//------------------------
 // write the output file,
 // returns FALSE if it fails
 //------------------------
-int write_output(const char *infile)
+int write_output(const char *infile, Block *blocks, int count)
 {
-    Block block = { code, addr, origin_addr };
-
     fout = fopen(g_szOutputFilename, "wb");
     if (!fout)
     {
@@ -3405,20 +3505,24 @@ int write_output(const char *infile)
         write_object_file();
     else if (g_bROM)
     {
-        block.base = 0;     // offset in the ROM
-        write_verilog(fout, infile, &block, 1, g_bSystemV, g_bSyncROM);
+        make_offsets(blocks, count);
+        write_verilog(fout, infile, blocks, count, g_bSystemV, g_bSyncROM);
     }
     else if (g_bBinaryRom)
-        write_bin_file();
+        write_bin_file(blocks, count);
     else if (g_bCompactFile)
-        write_compact_file();
+        write_compact_file(&blocks[0]);
     else if (g_bHexFile)
     {
-        write_hex_block(fout, &block);
+        for (int i = 0; i < count; i++)
+            write_hex_block(fout, &blocks[i]);
         write_hex_end(fout);
     }
     else
-        write_file();
+    {
+        make_offsets(blocks, count);
+        write_file(blocks, count);
+    }
 
     // don't leave an incomplete file
     int failed = ferror(fout);
@@ -3445,7 +3549,7 @@ void write_listing()
         return;
     }
 
-    listing_write(f, origin_addr);
+    listing_write(f);
 
     // alpha sort symbols
     qsort(symbols, symbol_count, sizeof(Symbol_t), compare_fn);
@@ -3546,9 +3650,23 @@ int main(int argc, char *argv[])
     if (g_bObject)
         add_object_symbols();
 
+    // the code of each ORG, an object file has its sections instead
+    static Block blocks[MAX_REGIONS];
+    int block_count = 0, size = text_size + data_size;
+
+    if (!g_bObject)
+    {
+        block_count = get_blocks(blocks);
+        size = 0;
+        for (int i = 0; i < block_count; i++)
+            size += blocks[i].size;
+        if (!start_set && block_count > 0)
+            start_addr = blocks[0].base;
+    }
+
     // keep the previous output file if there were errors
-    if (0 == err_count && write_output(infile))
-        printf("%s assembled %d bytes, %d total lines of code to '%s'\n\n", APP_NAME, text_size + data_size, lineno, g_szOutputFilename);
+    if (0 == err_count && write_output(infile, blocks, block_count))
+        printf("%s assembled %d bytes, %d total lines of code to '%s'\n\n", APP_NAME, size, lineno, g_szOutputFilename);
 
     if (g_szListingFilename)
         write_listing();

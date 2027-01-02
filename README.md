@@ -218,6 +218,37 @@ as09 v0.5.0 - an MC6809 cross-assembler by Mark Seminatore (c) 2024
 as09 assembled 33 bytes, 23 total lines of code to 'hello.bin'
 ```
 
+## Code at several addresses
+
+Use `ORG` more than once to put parts of a program at different addresses. They don't
+need to be in order:
+
+```asm
+  ORG $0400
+SCREEN: RMB 512   ; only reserves space
+
+  ORG $3F00
+START:
+  LDX #SCREEN
+  JMP PART2
+
+  ORG $6000
+PART2:
+  CLR ,X
+  RTS
+END START
+```
+
+- Space reserved with `RMB` isn't in the output if nothing else follows the same `ORG`, so
+  loading this program doesn't change the screen. `RMB` between or after code is, as zeros.
+- It is an error if the code of two `ORG`s overlaps, but reserved space can.
+- The address can be an expression, if its value is already known.
+- Without a label after `END`, the program starts at the first `ORG` that has code. Code
+  before any `ORG` is at address 0.
+- A Verilog ROM starts at the lowest address that has code. Without an output option the
+  file has an `@` line where the address changes, for `$readmemh`. The `-c` format has no
+  addresses, so it only allows code at one.
+
 ## Listing files
 
 The `-l` option writes a listing, which shows the address and code for each line of
@@ -419,6 +450,28 @@ modules that a program needs are linked:
 ```console
 % aout/ar/ar r mylib.a print.o input.o
 % aout/ld/ld -b 0x1000 -o program.out main.o mylib.a
+```
+
+### Numbers, strings and memory
+
+Routine | Input | Result
+------- | ----- | ------
+MULT16 | `D`, `X` = numbers | product, with the high word in `X` and the low word in `D`
+DIV16 | `D` = number, `X` = divisor | `D` = result, `X` = remainder. Carry is set if `X` is 0
+PARSENUM | `X` = string | `D` = value of the decimal number there, `X` = what follows it. Carry is set if there is none or it is over 65535
+STRCMP | `X`, `Y` = strings | flags, for example `BEQ` if they are equal and `BLO` if `X` comes first
+COPYMEM | `X` = from, `Y` = to, `D` = size | copies memory, which may overlap
+RANDOM | | `D` = random number from 1 to 65535
+SETSEED | `D` = number | `RANDOM` gives the same numbers after this each time
+
+Numbers are unsigned and strings end with a zero byte. Other registers are kept, except
+`CC`. `RANDOM` starts with BASIC's timer if you don't use `SETSEED`. It has a variable in
+`BSS`, so call `CLRBSS` first. For a number from 0 to 9:
+
+```asm
+  JSR RANDOM
+  LDX #10
+  JSR DIV16         ; the remainder in X
 ```
 
 ### Example program

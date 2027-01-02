@@ -20,7 +20,7 @@ typedef struct
 {
     LISTING_TYPE type;
     char section;
-    int value;              // offset of the code, or value of the symbol
+    int value;              // address, or value of the symbol
     const uint8_t *code;
     int size;
     int next;               // next statement on the same line, or -1
@@ -145,7 +145,7 @@ static void write_row(FILE *f, const char *address, const char *code, const Line
 //----------------------------------------
 // write a line and the code it generated
 //----------------------------------------
-static void write_line(FILE *f, const Line *line, int origin)
+static void write_line(FILE *f, const Line *line)
 {
     char address[8] = "";
     char code[BYTES_PER_ROW * 2 + 1] = "";
@@ -187,7 +187,7 @@ static void write_line(FILE *f, const Line *line, int origin)
                     write_row(f, address, code, text);
                     text = NULL;
                 }
-                snprintf(address, sizeof(address), "%04X%c", (s->value + j + origin) & 0xFFFF, s->section);
+                snprintf(address, sizeof(address), "%04X%c", (s->value + j) & 0xFFFF, s->section);
                 code[0] = 0;
                 count = 0;
                 next = s->value + j;
@@ -196,7 +196,7 @@ static void write_line(FILE *f, const Line *line, int origin)
 
             if (j < s->size)
             {
-                snprintf(&code[count * 2], 3, "%02X", s->code[s->value + j]);
+                snprintf(&code[count * 2], 3, "%02X", s->code[j]);
                 count++;
                 next++;
             }
@@ -210,7 +210,7 @@ static void write_line(FILE *f, const Line *line, int origin)
 //----------------------------------------
 // write the listing
 //----------------------------------------
-void listing_write(FILE *f, int origin)
+void listing_write(FILE *f)
 {
     for (int i = 0; i < line_count; i++)
     {
@@ -218,7 +218,7 @@ void listing_write(FILE *f, int origin)
         if (i == 0 || strcmp(lines[i].filename, lines[i - 1].filename))
             fprintf(f, "%s%s:\n", i == 0 ? "" : "\n", lines[i].filename);
 
-        write_line(f, &lines[i], origin);
+        write_line(f, &lines[i]);
     }
 }
 

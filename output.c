@@ -14,6 +14,23 @@
 #   define HIBYTE(word) (((word) & 0xFF00) >> 8)
 #endif
 
+//------------------------------------
+// make addresses relative to the start
+// of a ROM, which is the lowest one
+//------------------------------------
+void make_offsets(Block *blocks, int count)
+{
+    int start = count == 0 ? 0 : blocks[0].base;
+
+    for (int i = 1; i < count; i++)
+    {
+        if (blocks[i].base < start)
+            start = blocks[i].base;
+    }
+    for (int i = 0; i < count; i++)
+        blocks[i].base -= start;
+}
+
 //------------------------
 // write Intel hex records
 //------------------------

@@ -1,0 +1,47 @@
+org.asm:
+                             1  ;---------------------------------------------
+                             2  ; several ORGs, by link.cmake
+                             3  ;---------------------------------------------
+                             4      ORG     $0400           ; only reserves space, so it isn't loaded
+0400                         5  SCREEN:
+0400                         6      RMB     512
+0600                         7  SCREND:
+                             8      ORG     $3F00
+3F00                         9  START:
+3F00   8E0400               10      LDX     #SCREEN
+3F03   108E4000             11      LDY     #TABLE          ; forward, in another region
+3F07   17A0F6               12      LBSR    HIGH
+3F0A   A68D00F2             13      LDA     TABLE,PCR
+3F0E   2000                 14      BRA     NEAR
+                            15      ORG     *               ; continues here
+3F10                        16  NEAR:
+3F10   7E3F00               17      JMP     START
+       =0013                18  SIZE EQU *-START
+                            19      ORG     $E000
+E000                        20  HIGH:
+E000   8E0600               21      LDX     #SCREND
+E003   175FFA               22      LBSR    TABLE           ; backward by more than 32K, so it wraps
+E006   165EF7               23      LBRA    START
+                            24      ORG     START+$100      ; lower than the last one
+4000                        25  TABLE:
+4000   4000E0000013         26      FDB     TABLE,HIGH,SIZE
+4006                        27      RMB     2               ; loaded, as it is between data
+4008   01                   28      FCB     1
+                            29      ORG     $5000
+5000                        30  VARS:
+5000                        31      RMB     10
+                            32      ORG     $5004           ; space can overlap
+5004                        33      RMB     2
+                            34      ORG     $FFFE
+FFFE   3F00                 35      FDB     START           ; up to the last address
+                            36  END START
+
+Symbols:
+E000   label   HIGH
+3F10   label   NEAR
+0400   label   SCREEN
+0600   label   SCREND
+0013   equ     SIZE
+3F00   label   START
+4000   label   TABLE
+5000   label   VARS

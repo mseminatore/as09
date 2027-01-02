@@ -25,9 +25,11 @@ ERROR: 'syntax error' in file 'errors.asm' near line 54
 ERROR: 'byte value expected' in file 'errors.asm' near line 58
 ERROR: 'byte value expected' in file 'errors.asm' near line 59
 ERROR: 'expression too complex for forward ref or relocatable address' in file 'errors.asm' near line 60
-ERROR: 'syntax error' in file 'errors.asm' near line 62
-ERROR: 'LDQ' is not an instruction or macro, and a label needs a ':' in file 'errors.asm' near line 63
-ERROR: IF without ENDIF in file 'errors.asm' line 64
+ERROR: 'constant expression expected' in file 'errors.asm' near line 62
+ERROR: 'invalid address' in file 'errors.asm' near line 63
+ERROR: 'syntax error' in file 'errors.asm' near line 66
+ERROR: 'LDQ' is not an instruction or macro, and a label needs a ':' in file 'errors.asm' near line 67
+ERROR: IF without ENDIF in file 'errors.asm' line 68
 ERROR: undefined symbol 'UNDEF1' in file errors.asm, line 3
   in macro 'BYTE' called from 'errors.asm' line 10
 ERROR: undefined symbol 'UNDEF2' in file errors.asm, line 17
@@ -35,3 +37,4 @@ ERROR: undefined symbol 'UNDEF1' in file errors.asm, line 3
   in macro 'BYTE' called from 'errors.asm' line 7
   in macro 'WORD' called from 'errors.asm' line 18
 ERROR: undefined symbol 'UNDEF4' in file errors.asm, line 61
+ERROR: code after ORG in file 'errors.asm' line 64 overlaps other code

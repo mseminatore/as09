@@ -21,6 +21,7 @@
 #define MAX_CODE    0x7FFF
 #define MAX_SYMBOLS 4096
 #define MAX_FIXUPS  4096
+#define MAX_REGIONS 256
 
 #define BUF_SIZE    512
 #define INB_SIZE    32
@@ -193,6 +194,15 @@ typedef struct
     int bad_definition;     // may be defined by a line with a syntax error
 } Symbol_t;
 
+// the code after an ORG, up to the next one
+typedef struct
+{
+    int start;              // offset in code[]
+    int origin;             // add this to an offset to get the address
+    int has_code;           // is there more than reserved space?
+    Position position;
+} Region;
+
 // fixup structure def'n
 typedef struct
 {
@@ -200,7 +210,8 @@ typedef struct
     int symbol;             // symbol not yet defined, or section
     int addend;             // added to the symbol's value
     int section;            // section to be patched
-    int addr;               // address where symbol address is to be patched
+    int addr;               // offset where symbol address is to be patched
+    int origin;             // add this to get the address
     FIXUP_TYPE type;        // type of fixup imm8/16 or rel8/16
 } Fixup_t;
 
@@ -228,6 +239,7 @@ Expr expr_binary(Expr a, int op, Expr b);
 Expr expr_not(Expr e);
 Expr expr_negate(Expr e);
 int expr_const_value(Expr e);
+void set_origin(Expr e);
 void set_condition(Expr e, int type);
 Expr expr_part(Expr e, int part);
 int expr_operand(Expr e, FIXUP_TYPE type);

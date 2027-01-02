@@ -17,7 +17,8 @@ aout2bin: aout2bin.c decb.h output.o aout.o hash.o
 	$(CC) $(CFLAGS) -o $@ aout2bin.c output.o aout.o hash.o
 
 # library for linked programs
-LIB09 = clrbss heap print printdec printhex getline
+LIB09 = clrbss heap print printdec printhex getline \
+	mult16 div16 parsenum strcmp copymem random
 
 lib09.a: $(LIB09:%=lib/%.asm) $(TARGET) link_ar.out
 	for f in $(LIB09); do ./as09 -n -o $$f.o lib/$$f.asm || exit 1; done
@@ -85,6 +86,10 @@ test: all
 	./link_ld.out -b 0x3f00 -o text.out text_test.o lib09.a
 	./aout2bin -x text.out text_hex.out
 	diff text_hex.out tests/text.hex
+	./as09 -n -o math.o tests/math.asm
+	./link_ld.out -b 0x3f00 -o math.out math.o lib09.a
+	./aout2bin -x math.out math_hex.out
+	diff math_hex.out tests/math.hex
 	./as09 -n -o names.o examples/names.asm
 	./as09 -n -o list.o examples/list.asm
 	./link_ld.out -b 0x3f00 -o names.out names.o list.o lib09.a
@@ -101,6 +106,9 @@ test: all
 	diff sect1_lst.out tests/sect1.lst
 	cd tests && ../as09 -D DEBUG -DSIZE=0x20 -l ../macro_lst.out -o ../macro.out macro.asm
 	diff macro_lst.out tests/macro.lst
+	cd tests && ../as09 -b -l ../org_lst.out -o ../org_bin.out org.asm
+	diff org_lst.out tests/org.lst
+	cmp org_bin.out tests/org.bin
 	cp tests/errors.txt errors.out
 	cd tests && ! ../as09 -o ../errors.out errors.asm 2> ../errors_txt.out
 	diff errors_txt.out tests/errors.txt
