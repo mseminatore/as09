@@ -8,13 +8,22 @@ LIBS	= -lm
 YACC 	= bison
 YFLAGS	= -d -l #-r state
 
-all: $(TARGET) aout2bin
+all: $(TARGET) aout2bin lib09.a
 
 $(TARGET): $(OBJS)
 	$(CC) $(CFLAGS) -o $@ $^ $(LIBS)
 
 aout2bin: aout2bin.c decb.h output.o aout.o hash.o
 	$(CC) $(CFLAGS) -o $@ aout2bin.c output.o aout.o hash.o
+
+# library for linked programs
+lib09.a: lib/clrbss.asm $(TARGET) link_ar.out
+	./as09 -n -o clrbss.o lib/clrbss.asm
+	rm -f $@
+	./link_ar.out r $@ clrbss.o
+
+link_ar.out: aout/ar/main.c
+	$(CC) $(CFLAGS) -o $@ aout/ar/main.c
 
 output.o: output.c output.h
 	$(CC) $(CFLAGS) -c -o $@ output.c
@@ -38,7 +47,7 @@ install:
 	sudo ./links.sh
 
 clean:
-	rm -f $(TARGET) aout2bin *.o *.out sect.a link_dump.txt
+	rm -f $(TARGET) aout2bin *.o *.out sect.a lib09.a link_dump.txt
 
 # assemble the tests with this build, then link two object files
 test: all
@@ -46,7 +55,6 @@ test: all
 	diff a.out test.hex
 	$(CC) $(CFLAGS) -o link_ld.out aout/ld/main.c aout.o hash.o
 	$(CC) $(CFLAGS) -o link_dump.out aout/dump/main.c aout.o hash.o
-	$(CC) $(CFLAGS) -o link_ar.out aout/ar/main.c
 	./as09 -n -o link1.o tests/link1.asm
 	./as09 -n -o link2.o tests/link2.asm
 	./link_ld.out -b 0x1000 -o linked.out link1.o link2.o
@@ -62,6 +70,10 @@ test: all
 	./link_ld.out -b 0x1000 -u 0x4000 -o sections.out sect1.o sect.a
 	./aout2bin sections.out sections_bin.out
 	cmp sections_bin.out tests/sections.bin
+	./as09 -n -o bss.o tests/bss.asm
+	./link_ld.out -b 0x1000 -u 0x4000 -o bss.out bss.o sect2.o lib09.a
+	./aout2bin -x bss.out bss_hex.out
+	diff bss_hex.out tests/bss.hex
 	./as09 -n -o parts1.o tests/parts1.asm
 	./as09 -n -o parts2.o tests/parts2.asm
 	./link_ld.out -b 0x1000 -o parts.out parts1.o parts2.o

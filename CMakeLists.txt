@@ -55,7 +55,15 @@ add_executable(aout_dump aout/dump/main.c)
 target_link_libraries(aout_dump aout_lib)
 add_executable(aout_ar aout/ar/main.c)
 
+# library for linked programs
+add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/lib09.a
+    COMMAND as09 -n -o clrbss.o ${PROJECT_SOURCE_DIR}/lib/clrbss.asm
+    COMMAND aout_ar r lib09.a clrbss.o
+    WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+    DEPENDS as09 aout_ar ${PROJECT_SOURCE_DIR}/lib/clrbss.asm)
+add_custom_target(lib09 ALL DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/lib09.a)
+
 add_test(NAME link COMMAND ${CMAKE_COMMAND}
     -DAS09=$<TARGET_FILE:as09> -DLD=$<TARGET_FILE:aout_ld> -DDUMP=$<TARGET_FILE:aout_dump> -DAR=$<TARGET_FILE:aout_ar>
-    -DAOUT2BIN=$<TARGET_FILE:aout2bin>
+    -DAOUT2BIN=$<TARGET_FILE:aout2bin> -DLIB09=${CMAKE_CURRENT_BINARY_DIR}/lib09.a
     -DTESTS=${PROJECT_SOURCE_DIR}/tests -P ${PROJECT_SOURCE_DIR}/tests/link.cmake)

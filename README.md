@@ -294,8 +294,25 @@ START:
 
 The linker puts the `DATA` sections of all modules after the code, and `BSS` after
 that. Its `-d` and `-u` options choose other addresses, for example to keep
-variables in RAM when the code is in ROM. `BSS` is not stored in the `.bin` file or
-cleared when the program starts.
+variables in RAM when the code is in ROM. `BSS` is not stored in the `.bin` file, so its
+variables hold whatever was in memory. To set them to zero, call `CLRBSS` once at the
+start of the program, before using any of them:
+
+```asm
+  IMPORT CLRBSS
+START:
+  JSR CLRBSS
+```
+
+It is in the library `lib09.a`, which is built along with as09, so add that when linking:
+
+```console
+% aout/ld/ld -b 0x1000 -o program.out main.o lib09.a
+```
+
+`CLRBSS` changes `X`, `Y` and `CC`. If you put the stack in `BSS`, don't push anything on
+it before the call. To write your own version, `IMPORT` the symbols `BSS_START` and
+`BSS_END`, which the linker defines as the first address of `BSS` and the one after it.
 
 ### Libraries
 
@@ -355,7 +372,7 @@ of the `test.asm` file vs. the baseline file `test.hex`. If there are any
 changes then a code generation error may have been introduced. The tests also
 link the object files from `tests/link1.asm` and `tests/link2.asm`, comparing the
 result to `tests/linked.txt` and `tests/linked.bin`,
-and do the same for programs that use sections, libraries, and high and low bytes of addresses.
+and do the same for programs that use sections, libraries, `CLRBSS`, and high and low bytes of addresses.
 Listing files are compared to `tests/listing.lst`, `tests/sect1.lst` and `tests/macro.lst`,
 and error messages to `tests/errors.txt`.
 
