@@ -1,0 +1,26 @@
+Segment  Start  End        Size
+TEXT     $1000  $1020        33
+DATA     $1021  $102B        11
+BSS      $4000  $412D       302
+
+Entry point: $1000
+
+Segment  Start  End        Size  Module
+TEXT     $1000  $1009        10  bss.o
+TEXT     $100A  $1010         7  sect2.o
+TEXT     $1011  $1020        16  lib09.a(clrbss.o)
+DATA     $1021  $102B        11  sect2.o
+BSS      $4000  $412B       300  bss.o
+BSS      $412C  $412D         2  sect2.o
+
+Address  Segment  Scope   Symbol                    Module
+$1000    TEXT     global  START                     bss.o
+$100A    TEXT     global  NEXT                      sect2.o
+$1011    TEXT     global  CLRBSS                    lib09.a(clrbss.o)
+$1018    TEXT     local   LOOP                      lib09.a(clrbss.o)
+$101A    TEXT     local   CHECK                     lib09.a(clrbss.o)
+$1021    DATA     global  TABLE                     sect2.o
+$4000    BSS      global  BSS_START                 (linker)
+$4000    BSS      global  BUFFER                    bss.o
+$412C    BSS      global  COUNT                     sect2.o
+$412E    BSS      global  BSS_END                   (linker)

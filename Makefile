@@ -71,9 +71,10 @@ test: all
 	./aout2bin sections.out sections_bin.out
 	cmp sections_bin.out tests/sections.bin
 	./as09 -n -o bss.o tests/bss.asm
-	./link_ld.out -b 0x1000 -u 0x4000 -o bss.out bss.o sect2.o lib09.a
+	./link_ld.out -b 0x1000 -u 0x4000 -m bss_map.out -o bss.out bss.o sect2.o lib09.a
 	./aout2bin -x bss.out bss_hex.out
 	diff bss_hex.out tests/bss.hex
+	diff bss_map.out tests/bss_map.txt
 	./as09 -n -o parts1.o tests/parts1.asm
 	./as09 -n -o parts2.o tests/parts2.asm
 	./link_ld.out -b 0x1000 -o parts.out parts1.o parts2.o

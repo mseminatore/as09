@@ -35,11 +35,12 @@ run(${LD} -b 0x1000 -u 0x4000 -o sections.out sect1.o sect.a)
 run(${AOUT2BIN} sections.out sections.bin)
 run(${CMAKE_COMMAND} -E compare_files sections.bin ${TESTS}/sections.bin)
 
-# clearing bss with the library, using addresses from the linker
+# clearing bss with the library that the build makes here, and a map file, using addresses from the linker
 run(${AS09} -n -o bss.o ${TESTS}/bss.asm)
-run(${LD} -b 0x1000 -u 0x4000 -o bss.out bss.o sect2.o ${LIB09})
+run(${LD} -b 0x1000 -u 0x4000 -m bss_map.out -o bss.out bss.o sect2.o lib09.a)
 run(${AOUT2BIN} -x bss.out bss.hex)
 run(${CMAKE_COMMAND} -E compare_files bss.hex ${TESTS}/bss.hex)
+run(${CMAKE_COMMAND} -E compare_files bss_map.out ${TESTS}/bss_map.txt)
 
 # high and low bytes of addresses, and the other output formats
 run(${AS09} -n -o parts1.o ${TESTS}/parts1.asm)

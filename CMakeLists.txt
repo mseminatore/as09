@@ -65,5 +65,5 @@ add_custom_target(lib09 ALL DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/lib09.a)
 
 add_test(NAME link COMMAND ${CMAKE_COMMAND}
     -DAS09=$<TARGET_FILE:as09> -DLD=$<TARGET_FILE:aout_ld> -DDUMP=$<TARGET_FILE:aout_dump> -DAR=$<TARGET_FILE:aout_ar>
-    -DAOUT2BIN=$<TARGET_FILE:aout2bin> -DLIB09=${CMAKE_CURRENT_BINARY_DIR}/lib09.a
+    -DAOUT2BIN=$<TARGET_FILE:aout2bin>
     -DTESTS=${PROJECT_SOURCE_DIR}/tests -P ${PROJECT_SOURCE_DIR}/tests/link.cmake)

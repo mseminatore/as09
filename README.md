@@ -314,6 +314,35 @@ It is in the library `lib09.a`, which is built along with as09, so add that when
 it before the call. To write your own version, `IMPORT` the symbols `BSS_START` and
 `BSS_END`, which the linker defines as the first address of `BSS` and the one after it.
 
+### Free memory
+
+`BSS_END` is also where free memory starts, unless you use `-d` or `-u` to put sections
+somewhere else. Disk, Extended and Color BASIC keep the highest address of RAM in `$74`:
+
+```asm
+  IMPORT BSS_END
+START:
+  LDX #BSS_END      ; first free address
+  STX HEAP
+  LDD $74           ; last free address
+  SUBD #BSS_END-1   ; bytes free
+  STD HEAPSIZE
+```
+
+This is for programs above BASIC's own memory, for example after `CLEAR 200,&H3EFF` for one
+at `$3F00`, as BASIC's stack is then below the program.
+
+### Map files
+
+Use the linker's `-m` option to find out where everything is, for example to set a
+breakpoint in an emulator:
+
+```console
+% aout/ld/ld -b 0x1000 -m program.map -o program.out main.o lib09.a
+```
+
+It lists the address and size of each section and module, then all labels by address.
+
 ### Libraries
 
 Object files can be collected in a library with the `ar` tool from aout. Only the
@@ -372,7 +401,7 @@ of the `test.asm` file vs. the baseline file `test.hex`. If there are any
 changes then a code generation error may have been introduced. The tests also
 link the object files from `tests/link1.asm` and `tests/link2.asm`, comparing the
 result to `tests/linked.txt` and `tests/linked.bin`,
-and do the same for programs that use sections, libraries, `CLRBSS`, and high and low bytes of addresses.
+and do the same for programs that use sections, libraries, `CLRBSS`, map files, and high and low bytes of addresses.
 Listing files are compared to `tests/listing.lst`, `tests/sect1.lst` and `tests/macro.lst`,
 and error messages to `tests/errors.txt`.
 
