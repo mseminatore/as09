@@ -421,6 +421,27 @@ modules that a program needs are linked:
 % aout/ld/ld -b 0x1000 -o program.out main.o mylib.a
 ```
 
+### Example program
+
+The `examples` folder has a complete program in two source files, which reads names into a
+linked list and prints them. Its Makefile assembles and links them with `lib09.a`, and
+converts the result to `names.bin`. It also writes listings and a map file:
+
+```console
+% make -C examples
+```
+
+Copy `names.bin` to a disk image as `NAMES.BIN`, then load and start it from BASIC:
+
+```
+CLEAR 200,&H3EFF
+LOADM"NAMES"
+EXEC
+```
+
+To start your own program, copy the folder inside as09 and change `PROGRAM` and `OBJS` in
+the Makefile.
+
 # Building as09
 
 The aout project is a submodule, so clone with `--recurse-submodules` or run

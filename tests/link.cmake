@@ -54,6 +54,11 @@ run(${LD} -b 0x3f00 -o text.out text_test.o lib09.a)
 run(${AOUT2BIN} -x text.out text.hex)
 run(${CMAKE_COMMAND} -E compare_files text.hex ${TESTS}/text.hex)
 
+# the example program, which only has to link
+run(${AS09} -n -o names.o ${TESTS}/../examples/names.asm)
+run(${AS09} -n -o list.o ${TESTS}/../examples/list.asm)
+run(${LD} -b 0x3f00 -o names.out names.o list.o lib09.a)
+
 # high and low bytes of addresses, and the other output formats
 run(${AS09} -n -o parts1.o ${TESTS}/parts1.asm)
 run(${AS09} -n -o parts2.o ${TESTS}/parts2.asm)

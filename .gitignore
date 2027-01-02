@@ -1,6 +1,8 @@
 # build files
 as09
 aout2bin
+examples/*.bin
+examples/*.lst
 .DS_Store
 build/
 

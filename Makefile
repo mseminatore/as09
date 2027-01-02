@@ -85,6 +85,9 @@ test: all
 	./link_ld.out -b 0x3f00 -o text.out text_test.o lib09.a
 	./aout2bin -x text.out text_hex.out
 	diff text_hex.out tests/text.hex
+	./as09 -n -o names.o examples/names.asm
+	./as09 -n -o list.o examples/list.asm
+	./link_ld.out -b 0x3f00 -o names.out names.o list.o lib09.a
 	./as09 -n -o parts1.o tests/parts1.asm
 	./as09 -n -o parts2.o tests/parts2.asm
 	./link_ld.out -b 0x1000 -o parts.out parts1.o parts2.o
