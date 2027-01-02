@@ -61,7 +61,7 @@ CLRC | Clear carry flag, equivalent to ANDCC #$FE
 CLRD | equivalent to CLRA followed by CLRB
 CLRZ | Clear zero flag, equivalent to ANDCC #$FC
 FCZ string | Declares a null terminated string
-IF, IFDEF, IFNDEF, ELSE, ENDIF | Conditional assembly (see below)
+IF, IFEQ, IFNE, IFGT, IFGE, IFLT, IFLE, IFDEF, IFNDEF, ELSE, ENDIF | Conditional assembly (see below)
 MACRO, ENDM | Macro definition (see below)
 INCLUDE string | Includes file in assembly
 SETC | Set carry flag, equivalent to ORCC #$01
@@ -70,12 +70,20 @@ EXPORT name, ... | Makes symbols visible to other modules (see `-n` below)
 IMPORT name, ... | Declares symbols defined in another module
 SECTION name | Continues in the `TEXT`, `DATA` or `BSS` section
 
+`END` stops the assembly, so anything after its line is ignored and can be used for
+notes. This is also true in an included file. Put the optional start address on the
+same line, as in `END START`.
+
 The parser for as09 enables a few modern features like C-style backslash
 character processing in strings. For example, use `\r` in a string to
 include a carriage-return.
 
 Other C-style operators that can be used in expressions include the bitwise 
 AND `&`, OR `|` and NOT `~` operators.
+
+A minus sign can also be used before a symbol or parentheses, as in `LDA #-COUNT` or
+`LEAX -(SIZE+1),X`. The value must already be known, so it can't be used with a label
+that is defined later.
 
 Use `>` for the high byte of an address and `<` for the low byte, as in
 `LDA #>LABEL`. They apply to the whole expression, so `#>LABEL + 1` is the high
@@ -98,12 +106,25 @@ DEBUG EQU 1
   ENDIF
 ```
 
+These compare an expression with zero. To compare two values, subtract one from
+the other:
+
+Directive | Assembles the code if | Example
+--------- | --------------------- | -------
+IFEQ | equal to zero | `IFEQ VERSION-2` if `VERSION` is 2
+IFNE | not equal to zero, same as `IF` | `IFNE VERSION-2` if it isn't 2
+IFGT | greater than zero | `IFGT VERSION-2` if it is more than 2
+IFGE | greater than or equal to zero | `IFGE VERSION-2` if it is at least 2
+IFLT | less than zero | `IFLT VERSION-2` if it is less than 2
+IFLE | less than or equal to zero | `IFLE VERSION-2` if it is at most 2
+
 The EDTASM+ names `COND` and `ENDC` can be used in place of `IF` and `ENDIF`.
 
 - Each of these must be the first thing on its line, and `ENDIF` must be in the
   same file as its `IF`.
 - Only symbols defined earlier in the source count, since as09 reads it once.
-- There are no comparison operators. `IF VERSION-2` is true when `VERSION` is not 2.
+- Comparisons are signed and aren't limited to 16 bits, so `$FFFF` is greater than
+  zero and not the same as `-1`.
 
 Use `-D` to define a symbol on the command line, for example to choose what to
 assemble without editing the source. Its value is 1 if you don't give one:

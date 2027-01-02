@@ -88,6 +88,9 @@ int conditional_count = 0;
 int condition_line = FALSE;         // reading the line of an IF, where EOL is a token
 int condition_false = FALSE;        // skip to ELSE or ENDIF before the next token
 
+// nothing is read after the line with END
+enum { END_NONE, END_LINE, END_DONE } end_state = END_NONE;
+
 // macros
 #define MAX_MACRO_ARGS 36           // \0 to \9 and \A to \Z
 
@@ -983,6 +986,7 @@ void emit_data_word(Expr e)
 %left '&' '|'
 %left '+' '-'
 %left '*' '/'
+%right NEGATE    /* minus before an operand */
 
 %token EQU INCLUDE SET
 %token <symbol> ID
@@ -999,7 +1003,7 @@ void emit_data_word(Expr e)
 %token <ival> NUMBER A B D X Y U S PC CC DP PCR
 %token <ival> SETDP ORG FCB FDB FCC RMB END FCZ
 %token IMPORT EXPORT SECTION
-%token IF IFDEF IFNDEF EOL
+%token IF IFEQ IFGT IFGE IFLT IFLE IFDEF IFNDEF EOL
 %token ELSE ENDIF ENDM /* handled by the lexer */
 %token MACRO
 %token <ival> SETC CLRC SETZ CLRZ CLRD ASLD ASRD
@@ -1031,7 +1035,12 @@ line: label
     | EXPORT exports
     | SECTION ID        { select_section(symbols[$2].name); }
     | INCLUDE STRING    { include_file($2); free($2); }
-    | IF word_expr EOL  { condition_false = expr_const_value($2) == 0; }
+    | IF word_expr EOL      { set_condition($2, IF); }
+    | IFEQ word_expr EOL    { set_condition($2, IFEQ); }
+    | IFGT word_expr EOL    { set_condition($2, IFGT); }
+    | IFGE word_expr EOL    { set_condition($2, IFGE); }
+    | IFLT word_expr EOL    { set_condition($2, IFLT); }
+    | IFLE word_expr EOL    { set_condition($2, IFLE); }
     | ID MACRO          /* the lexer reads the definition */
     | IFDEF ID EOL      { condition_false = !is_defined($2); }
     | IFNDEF ID EOL     { condition_false = is_defined($2); }
@@ -1056,6 +1065,7 @@ byte_expr: imm8
     | byte_expr '&' byte_expr   { $$ = expr_binary($1, '&', $3); }
     | byte_expr '|' byte_expr   { $$ = expr_binary($1, '|', $3); }
     | '~' byte_expr             { $$ = expr_not($2); }
+    | '-' byte_expr %prec NEGATE { $$ = expr_negate($2); }
     | '(' byte_expr ')'         { $$ = $2; }
     | '*'                       { $$ = expr_here(); }
     | part_expr
@@ -1078,6 +1088,7 @@ word_expr: imm16
     | word_expr '&' word_expr   { $$ = expr_binary($1, '&', $3); }
     | word_expr '|' word_expr   { $$ = expr_binary($1, '|', $3); }
     | '~' word_expr             { $$ = expr_not($2); }
+    | '-' word_expr %prec NEGATE { $$ = expr_negate($2); }
     | '(' word_expr ')'         { $$ = $2; }
     ;
 
@@ -1519,6 +1530,12 @@ Tokens tokens[] =
     {"EXPORT", EXPORT},
     {"SECTION", SECTION},
     {"IF", IF},
+    {"IFNE", IF},
+    {"IFEQ", IFEQ},
+    {"IFGT", IFGT},
+    {"IFGE", IFGE},
+    {"IFLT", IFLT},
+    {"IFLE", IFLE},
     {"IFDEF", IFDEF},
     {"IFNDEF", IFNDEF},
     {"ELSE", ELSE},
@@ -1796,12 +1813,44 @@ Expr expr_not(Expr e)
     return expr_const(~expr_const_value(e));
 }
 
+// a literal stays one, so that its range is checked
+Expr expr_negate(Expr e)
+{
+    if (e.sym != SYM_NONE)
+    {
+        yyerror("expression too complex for forward ref or relocatable address");
+        return expr_const(0);
+    }
+
+    e.value = -e.value;
+    return e;
+}
+
 // value of an expression that must already be known
 int expr_const_value(Expr e)
 {
     if (e.sym != SYM_NONE)
         yyerror("constant expression expected");
     return e.value;
+}
+
+// compare the expression of an IF with zero. The lines after it are skipped
+// if that is false, or if the value is not known
+void set_condition(Expr e, int type)
+{
+    int value = expr_const_value(e);
+    int result = FALSE;
+
+    switch (type)
+    {
+    case IF:    result = value != 0; break;
+    case IFEQ:  result = value == 0; break;
+    case IFGT:  result = value > 0; break;
+    case IFGE:  result = value >= 0; break;
+    case IFLT:  result = value < 0; break;
+    case IFLE:  result = value <= 0; break;
+    }
+    condition_false = !result || e.sym != SYM_NONE;
 }
 
 // value to emit for an operand, adding a fixup if it is not known yet
@@ -2425,6 +2474,11 @@ static void skip_conditional(void)
         switch (isToken(buf))
         {
         case IF:
+        case IFEQ:
+        case IFGT:
+        case IFGE:
+        case IFLT:
+        case IFLE:
         case IFDEF:
         case IFNDEF:
             depth++;
@@ -2893,6 +2947,21 @@ yylex01:
         return EOL;
     }
 
+    // ignore the rest of the source after the line with END, including
+    // any files that include this one
+    if (end_state == END_LINE && (c == '\n' || c == EOF))
+        end_state = END_DONE;
+
+    if (end_state == END_DONE)
+    {
+        ungetch(c);
+
+        // END can be in a conditional block, but it must have an ENDIF
+        while (current_conditional() && ungetch(getch()) != EOF)
+            skip_conditional();
+        c = EOF;
+    }
+
     // see if input is empty
     if (c == EOF)
     {
@@ -2972,7 +3041,15 @@ yylex01:
         case ENDIF:
             conditional_token(token);
             goto yylex01;
+        case END:
+            end_state = END_LINE;
+            return token;
         case IF:
+        case IFEQ:
+        case IFGT:
+        case IFGE:
+        case IFLT:
+        case IFLE:
         case IFDEF:
         case IFNDEF:
             conditional_token(token);
@@ -3208,6 +3285,10 @@ int recover_from_error(void)
         condition_line = FALSE;
         condition_false = TRUE;
     }
+
+    // an END that is an error itself doesn't end the source
+    if (last_token == END)
+        end_state = END_NONE;
 
     skipToEOL();
     after_operand = FALSE;

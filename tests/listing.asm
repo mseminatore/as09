@@ -29,6 +29,57 @@ LOOP:   BNE     LOOP
     ENDC
     LDB     #5
     ENDIF
+    ; comparisons with zero, only the values 1 to 10 are assembled
+VERSION EQU 2
+    IFEQ VERSION-2
+    FCB 1
+    ENDIF
+    IFEQ VERSION-3
+    FCB 99
+    ELSE
+    FCB 2
+    ENDIF
+    IFNE VERSION-3
+    FCB 3
+    ENDIF
+    IFGT VERSION-1
+    FCB 4
+    ENDIF
+    IFGT VERSION-2
+    FCB 99
+    ENDIF
+    IFGE VERSION-2
+    FCB 5
+    ENDIF
+    IFGE VERSION-3
+    FCB 99
+    IFLT 1                  ; nested in skipped lines
+    ELSE
+    FCB 99
+    ENDIF
+    FCB 99
+    ENDIF
+    IFLT VERSION-3
+    FCB 6
+    ENDIF
+    IFLT VERSION-2
+    FCB 99
+    ENDIF
+    IFLE VERSION-2
+    FCB 7
+    ENDIF
+    IFLE VERSION-3
+    FCB 8
+    ENDIF
+    IFLE VERSION-1
+    FCB 99
+    ENDIF
+    IFLT COUNT
+    FCB 9
+    ENDIF
+    IFGT $FFFF              ; not -1
+    FCB 10
+    ENDIF
 MSG:    FCC "Hello there, world" FCB 13,0
         FCC 'Loop','A','LOOP'
 BUF:    RMB 20
@@ -36,4 +87,10 @@ TABLE:  FDB MSG, BUF,
             TABLE
 LAST:
     RTS
-END START
+    IF DEBUG
+    END START               ; nothing is read after this
+    ELSE
+    END LAST
+    ENDIF
+Notes that aren't "assembled (or listed)
+    ENDIF

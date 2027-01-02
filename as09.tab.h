@@ -40,376 +40,388 @@
       know about them.  */
    enum yytokentype {
      BYTE_PART = 258,
-     EQU = 259,
-     INCLUDE = 260,
-     SET = 261,
-     ID = 262,
-     STRING = 263,
-     CHAR = 264,
-     ABX = 265,
-     ASLA = 266,
-     ASLB = 267,
-     ASRA = 268,
-     ASRB = 269,
-     CLRA = 270,
-     CLRB = 271,
-     COMA = 272,
-     COMB = 273,
-     CWAI = 274,
-     DAA = 275,
-     DECA = 276,
-     DECB = 277,
-     INCA = 278,
-     INCB = 279,
-     LSLA = 280,
-     LSLB = 281,
-     LSRA = 282,
-     LSRB = 283,
-     MUL = 284,
-     NEGA = 285,
-     NEGB = 286,
-     NOP = 287,
-     ROLA = 288,
-     ROLB = 289,
-     RORA = 290,
-     RORB = 291,
-     RTI = 292,
-     RTS = 293,
-     SEX = 294,
-     SWI = 295,
-     SWI2 = 296,
-     SWI3 = 297,
-     SYNC = 298,
-     TSTA = 299,
-     TSTB = 300,
-     TST = 301,
-     ADCA = 302,
-     ADCB = 303,
-     ADDA = 304,
-     ADDB = 305,
-     ADDD = 306,
-     ANDA = 307,
-     ANDB = 308,
-     ANDCC = 309,
-     ASL = 310,
-     ASR = 311,
-     BCC = 312,
-     BCS = 313,
-     BEQ = 314,
-     BGE = 315,
-     BGT = 316,
-     BHI = 317,
-     BHS = 318,
-     BITA = 319,
-     BITB = 320,
-     BLE = 321,
-     BLO = 322,
-     BLS = 323,
-     BLT = 324,
-     BMI = 325,
-     BNE = 326,
-     BPL = 327,
-     BRA = 328,
-     BRN = 329,
-     BSR = 330,
-     BVC = 331,
-     BVS = 332,
-     CLR = 333,
-     CMPA = 334,
-     CMPB = 335,
-     CMPD = 336,
-     CMPS = 337,
-     CMPU = 338,
-     CMPX = 339,
-     CMPY = 340,
-     COM = 341,
-     DEC = 342,
-     EORA = 343,
-     EORB = 344,
-     EXG = 345,
-     INC = 346,
-     JMP = 347,
-     JSR = 348,
-     TFR = 349,
-     LBCC = 350,
-     LBCS = 351,
-     LBEQ = 352,
-     LBGE = 353,
-     LBGT = 354,
-     LBHI = 355,
-     LBHS = 356,
-     LBLE = 357,
-     LBLO = 358,
-     LBLS = 359,
-     LBLT = 360,
-     LBMI = 361,
-     LBNE = 362,
-     LBPL = 363,
-     LBRA = 364,
-     LBRN = 365,
-     LBSR = 366,
-     LBVC = 367,
-     LBVS = 368,
-     LDA = 369,
-     LDB = 370,
-     LDD = 371,
-     LDS = 372,
-     LDU = 373,
-     LDX = 374,
-     LDY = 375,
-     LEAX = 376,
-     LEAY = 377,
-     LEAS = 378,
-     LEAU = 379,
-     LSL = 380,
-     LSR = 381,
-     NEG = 382,
-     ORA = 383,
-     ORB = 384,
-     ORCC = 385,
-     PSHS = 386,
-     PSHU = 387,
-     PULS = 388,
-     PULU = 389,
-     SBCA = 390,
-     SBCB = 391,
-     ROL = 392,
-     ROR = 393,
-     STA = 394,
-     STB = 395,
-     STD = 396,
-     STX = 397,
-     STY = 398,
-     STS = 399,
-     STU = 400,
-     SUBA = 401,
-     SUBB = 402,
-     SUBD = 403,
-     NUMBER = 404,
-     A = 405,
-     B = 406,
-     D = 407,
-     X = 408,
-     Y = 409,
-     U = 410,
-     S = 411,
-     PC = 412,
-     CC = 413,
-     DP = 414,
-     PCR = 415,
-     SETDP = 416,
-     ORG = 417,
-     FCB = 418,
-     FDB = 419,
-     FCC = 420,
-     RMB = 421,
-     END = 422,
-     FCZ = 423,
-     IMPORT = 424,
-     EXPORT = 425,
-     SECTION = 426,
-     IF = 427,
-     IFDEF = 428,
-     IFNDEF = 429,
-     EOL = 430,
-     ELSE = 431,
-     ENDIF = 432,
-     ENDM = 433,
-     MACRO = 434,
-     SETC = 435,
-     CLRC = 436,
-     SETZ = 437,
-     CLRZ = 438,
-     CLRD = 439,
-     ASLD = 440,
-     ASRD = 441
+     NEGATE = 259,
+     EQU = 260,
+     INCLUDE = 261,
+     SET = 262,
+     ID = 263,
+     STRING = 264,
+     CHAR = 265,
+     ABX = 266,
+     ASLA = 267,
+     ASLB = 268,
+     ASRA = 269,
+     ASRB = 270,
+     CLRA = 271,
+     CLRB = 272,
+     COMA = 273,
+     COMB = 274,
+     CWAI = 275,
+     DAA = 276,
+     DECA = 277,
+     DECB = 278,
+     INCA = 279,
+     INCB = 280,
+     LSLA = 281,
+     LSLB = 282,
+     LSRA = 283,
+     LSRB = 284,
+     MUL = 285,
+     NEGA = 286,
+     NEGB = 287,
+     NOP = 288,
+     ROLA = 289,
+     ROLB = 290,
+     RORA = 291,
+     RORB = 292,
+     RTI = 293,
+     RTS = 294,
+     SEX = 295,
+     SWI = 296,
+     SWI2 = 297,
+     SWI3 = 298,
+     SYNC = 299,
+     TSTA = 300,
+     TSTB = 301,
+     TST = 302,
+     ADCA = 303,
+     ADCB = 304,
+     ADDA = 305,
+     ADDB = 306,
+     ADDD = 307,
+     ANDA = 308,
+     ANDB = 309,
+     ANDCC = 310,
+     ASL = 311,
+     ASR = 312,
+     BCC = 313,
+     BCS = 314,
+     BEQ = 315,
+     BGE = 316,
+     BGT = 317,
+     BHI = 318,
+     BHS = 319,
+     BITA = 320,
+     BITB = 321,
+     BLE = 322,
+     BLO = 323,
+     BLS = 324,
+     BLT = 325,
+     BMI = 326,
+     BNE = 327,
+     BPL = 328,
+     BRA = 329,
+     BRN = 330,
+     BSR = 331,
+     BVC = 332,
+     BVS = 333,
+     CLR = 334,
+     CMPA = 335,
+     CMPB = 336,
+     CMPD = 337,
+     CMPS = 338,
+     CMPU = 339,
+     CMPX = 340,
+     CMPY = 341,
+     COM = 342,
+     DEC = 343,
+     EORA = 344,
+     EORB = 345,
+     EXG = 346,
+     INC = 347,
+     JMP = 348,
+     JSR = 349,
+     TFR = 350,
+     LBCC = 351,
+     LBCS = 352,
+     LBEQ = 353,
+     LBGE = 354,
+     LBGT = 355,
+     LBHI = 356,
+     LBHS = 357,
+     LBLE = 358,
+     LBLO = 359,
+     LBLS = 360,
+     LBLT = 361,
+     LBMI = 362,
+     LBNE = 363,
+     LBPL = 364,
+     LBRA = 365,
+     LBRN = 366,
+     LBSR = 367,
+     LBVC = 368,
+     LBVS = 369,
+     LDA = 370,
+     LDB = 371,
+     LDD = 372,
+     LDS = 373,
+     LDU = 374,
+     LDX = 375,
+     LDY = 376,
+     LEAX = 377,
+     LEAY = 378,
+     LEAS = 379,
+     LEAU = 380,
+     LSL = 381,
+     LSR = 382,
+     NEG = 383,
+     ORA = 384,
+     ORB = 385,
+     ORCC = 386,
+     PSHS = 387,
+     PSHU = 388,
+     PULS = 389,
+     PULU = 390,
+     SBCA = 391,
+     SBCB = 392,
+     ROL = 393,
+     ROR = 394,
+     STA = 395,
+     STB = 396,
+     STD = 397,
+     STX = 398,
+     STY = 399,
+     STS = 400,
+     STU = 401,
+     SUBA = 402,
+     SUBB = 403,
+     SUBD = 404,
+     NUMBER = 405,
+     A = 406,
+     B = 407,
+     D = 408,
+     X = 409,
+     Y = 410,
+     U = 411,
+     S = 412,
+     PC = 413,
+     CC = 414,
+     DP = 415,
+     PCR = 416,
+     SETDP = 417,
+     ORG = 418,
+     FCB = 419,
+     FDB = 420,
+     FCC = 421,
+     RMB = 422,
+     END = 423,
+     FCZ = 424,
+     IMPORT = 425,
+     EXPORT = 426,
+     SECTION = 427,
+     IF = 428,
+     IFEQ = 429,
+     IFGT = 430,
+     IFGE = 431,
+     IFLT = 432,
+     IFLE = 433,
+     IFDEF = 434,
+     IFNDEF = 435,
+     EOL = 436,
+     ELSE = 437,
+     ENDIF = 438,
+     ENDM = 439,
+     MACRO = 440,
+     SETC = 441,
+     CLRC = 442,
+     SETZ = 443,
+     CLRZ = 444,
+     CLRD = 445,
+     ASLD = 446,
+     ASRD = 447
    };
 #endif
 /* Tokens.  */
 #define BYTE_PART 258
-#define EQU 259
-#define INCLUDE 260
-#define SET 261
-#define ID 262
-#define STRING 263
-#define CHAR 264
-#define ABX 265
-#define ASLA 266
-#define ASLB 267
-#define ASRA 268
-#define ASRB 269
-#define CLRA 270
-#define CLRB 271
-#define COMA 272
-#define COMB 273
-#define CWAI 274
-#define DAA 275
-#define DECA 276
-#define DECB 277
-#define INCA 278
-#define INCB 279
-#define LSLA 280
-#define LSLB 281
-#define LSRA 282
-#define LSRB 283
-#define MUL 284
-#define NEGA 285
-#define NEGB 286
-#define NOP 287
-#define ROLA 288
-#define ROLB 289
-#define RORA 290
-#define RORB 291
-#define RTI 292
-#define RTS 293
-#define SEX 294
-#define SWI 295
-#define SWI2 296
-#define SWI3 297
-#define SYNC 298
-#define TSTA 299
-#define TSTB 300
-#define TST 301
-#define ADCA 302
-#define ADCB 303
-#define ADDA 304
-#define ADDB 305
-#define ADDD 306
-#define ANDA 307
-#define ANDB 308
-#define ANDCC 309
-#define ASL 310
-#define ASR 311
-#define BCC 312
-#define BCS 313
-#define BEQ 314
-#define BGE 315
-#define BGT 316
-#define BHI 317
-#define BHS 318
-#define BITA 319
-#define BITB 320
-#define BLE 321
-#define BLO 322
-#define BLS 323
-#define BLT 324
-#define BMI 325
-#define BNE 326
-#define BPL 327
-#define BRA 328
-#define BRN 329
-#define BSR 330
-#define BVC 331
-#define BVS 332
-#define CLR 333
-#define CMPA 334
-#define CMPB 335
-#define CMPD 336
-#define CMPS 337
-#define CMPU 338
-#define CMPX 339
-#define CMPY 340
-#define COM 341
-#define DEC 342
-#define EORA 343
-#define EORB 344
-#define EXG 345
-#define INC 346
-#define JMP 347
-#define JSR 348
-#define TFR 349
-#define LBCC 350
-#define LBCS 351
-#define LBEQ 352
-#define LBGE 353
-#define LBGT 354
-#define LBHI 355
-#define LBHS 356
-#define LBLE 357
-#define LBLO 358
-#define LBLS 359
-#define LBLT 360
-#define LBMI 361
-#define LBNE 362
-#define LBPL 363
-#define LBRA 364
-#define LBRN 365
-#define LBSR 366
-#define LBVC 367
-#define LBVS 368
-#define LDA 369
-#define LDB 370
-#define LDD 371
-#define LDS 372
-#define LDU 373
-#define LDX 374
-#define LDY 375
-#define LEAX 376
-#define LEAY 377
-#define LEAS 378
-#define LEAU 379
-#define LSL 380
-#define LSR 381
-#define NEG 382
-#define ORA 383
-#define ORB 384
-#define ORCC 385
-#define PSHS 386
-#define PSHU 387
-#define PULS 388
-#define PULU 389
-#define SBCA 390
-#define SBCB 391
-#define ROL 392
-#define ROR 393
-#define STA 394
-#define STB 395
-#define STD 396
-#define STX 397
-#define STY 398
-#define STS 399
-#define STU 400
-#define SUBA 401
-#define SUBB 402
-#define SUBD 403
-#define NUMBER 404
-#define A 405
-#define B 406
-#define D 407
-#define X 408
-#define Y 409
-#define U 410
-#define S 411
-#define PC 412
-#define CC 413
-#define DP 414
-#define PCR 415
-#define SETDP 416
-#define ORG 417
-#define FCB 418
-#define FDB 419
-#define FCC 420
-#define RMB 421
-#define END 422
-#define FCZ 423
-#define IMPORT 424
-#define EXPORT 425
-#define SECTION 426
-#define IF 427
-#define IFDEF 428
-#define IFNDEF 429
-#define EOL 430
-#define ELSE 431
-#define ENDIF 432
-#define ENDM 433
-#define MACRO 434
-#define SETC 435
-#define CLRC 436
-#define SETZ 437
-#define CLRZ 438
-#define CLRD 439
-#define ASLD 440
-#define ASRD 441
+#define NEGATE 259
+#define EQU 260
+#define INCLUDE 261
+#define SET 262
+#define ID 263
+#define STRING 264
+#define CHAR 265
+#define ABX 266
+#define ASLA 267
+#define ASLB 268
+#define ASRA 269
+#define ASRB 270
+#define CLRA 271
+#define CLRB 272
+#define COMA 273
+#define COMB 274
+#define CWAI 275
+#define DAA 276
+#define DECA 277
+#define DECB 278
+#define INCA 279
+#define INCB 280
+#define LSLA 281
+#define LSLB 282
+#define LSRA 283
+#define LSRB 284
+#define MUL 285
+#define NEGA 286
+#define NEGB 287
+#define NOP 288
+#define ROLA 289
+#define ROLB 290
+#define RORA 291
+#define RORB 292
+#define RTI 293
+#define RTS 294
+#define SEX 295
+#define SWI 296
+#define SWI2 297
+#define SWI3 298
+#define SYNC 299
+#define TSTA 300
+#define TSTB 301
+#define TST 302
+#define ADCA 303
+#define ADCB 304
+#define ADDA 305
+#define ADDB 306
+#define ADDD 307
+#define ANDA 308
+#define ANDB 309
+#define ANDCC 310
+#define ASL 311
+#define ASR 312
+#define BCC 313
+#define BCS 314
+#define BEQ 315
+#define BGE 316
+#define BGT 317
+#define BHI 318
+#define BHS 319
+#define BITA 320
+#define BITB 321
+#define BLE 322
+#define BLO 323
+#define BLS 324
+#define BLT 325
+#define BMI 326
+#define BNE 327
+#define BPL 328
+#define BRA 329
+#define BRN 330
+#define BSR 331
+#define BVC 332
+#define BVS 333
+#define CLR 334
+#define CMPA 335
+#define CMPB 336
+#define CMPD 337
+#define CMPS 338
+#define CMPU 339
+#define CMPX 340
+#define CMPY 341
+#define COM 342
+#define DEC 343
+#define EORA 344
+#define EORB 345
+#define EXG 346
+#define INC 347
+#define JMP 348
+#define JSR 349
+#define TFR 350
+#define LBCC 351
+#define LBCS 352
+#define LBEQ 353
+#define LBGE 354
+#define LBGT 355
+#define LBHI 356
+#define LBHS 357
+#define LBLE 358
+#define LBLO 359
+#define LBLS 360
+#define LBLT 361
+#define LBMI 362
+#define LBNE 363
+#define LBPL 364
+#define LBRA 365
+#define LBRN 366
+#define LBSR 367
+#define LBVC 368
+#define LBVS 369
+#define LDA 370
+#define LDB 371
+#define LDD 372
+#define LDS 373
+#define LDU 374
+#define LDX 375
+#define LDY 376
+#define LEAX 377
+#define LEAY 378
+#define LEAS 379
+#define LEAU 380
+#define LSL 381
+#define LSR 382
+#define NEG 383
+#define ORA 384
+#define ORB 385
+#define ORCC 386
+#define PSHS 387
+#define PSHU 388
+#define PULS 389
+#define PULU 390
+#define SBCA 391
+#define SBCB 392
+#define ROL 393
+#define ROR 394
+#define STA 395
+#define STB 396
+#define STD 397
+#define STX 398
+#define STY 399
+#define STS 400
+#define STU 401
+#define SUBA 402
+#define SUBB 403
+#define SUBD 404
+#define NUMBER 405
+#define A 406
+#define B 407
+#define D 408
+#define X 409
+#define Y 410
+#define U 411
+#define S 412
+#define PC 413
+#define CC 414
+#define DP 415
+#define PCR 416
+#define SETDP 417
+#define ORG 418
+#define FCB 419
+#define FDB 420
+#define FCC 421
+#define RMB 422
+#define END 423
+#define FCZ 424
+#define IMPORT 425
+#define EXPORT 426
+#define SECTION 427
+#define IF 428
+#define IFEQ 429
+#define IFGT 430
+#define IFGE 431
+#define IFLT 432
+#define IFLE 433
+#define IFDEF 434
+#define IFNDEF 435
+#define EOL 436
+#define ELSE 437
+#define ENDIF 438
+#define ENDM 439
+#define MACRO 440
+#define SETC 441
+#define CLRC 442
+#define SETZ 443
+#define CLRZ 444
+#define CLRD 445
+#define ASLD 446
+#define ASRD 447
 
 
 

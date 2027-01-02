@@ -7,7 +7,7 @@ listing.asm:
        =0001                 6  DEBUG   EQU 1
        =FFFE                 7  COUNT   SET -2
                              8
-1000   8E100E                9  START:  LDX     #MSG        ; forward reference
+1000   8E1018                9  START:  LDX     #MSG        ; forward reference
 1003   26FE                 10  LOOP:   BNE     LOOP
                             11      IF DEBUG                ; comment
 1005   8601                 12      LDA     #1
@@ -39,24 +39,80 @@ listing.asm:
                             29      ENDC
 100C   C605                 30      LDB     #5
                             31      ENDIF
-100E   48656C6C6F207468     32  MSG:    FCC "Hello there, world" FCB 13,0
-1016   6572652C20776F72
-101E   6C640D00
-1022   4C6F6F70414C4F4F     33          FCC 'Loop','A','LOOP'
-102A   50
-102B                        34  BUF:    RMB 20
-103F   100E102B103F         35  TABLE:  FDB MSG, BUF,
-                            36              TABLE
-1045                        37  LAST:
-1045   39                   38      RTS
-                            39  END START
+                            32      ; comparisons with zero, only the values 1 to 10 are assembled
+       =0002                33  VERSION EQU 2
+                            34      IFEQ VERSION-2
+100E   01                   35      FCB 1
+                            36      ENDIF
+                            37      IFEQ VERSION-3
+                            38      FCB 99
+                            39      ELSE
+100F   02                   40      FCB 2
+                            41      ENDIF
+                            42      IFNE VERSION-3
+1010   03                   43      FCB 3
+                            44      ENDIF
+                            45      IFGT VERSION-1
+1011   04                   46      FCB 4
+                            47      ENDIF
+                            48      IFGT VERSION-2
+                            49      FCB 99
+                            50      ENDIF
+                            51      IFGE VERSION-2
+1012   05                   52      FCB 5
+                            53      ENDIF
+                            54      IFGE VERSION-3
+                            55      FCB 99
+                            56      IFLT 1                  ; nested in skipped lines
+                            57      ELSE
+                            58      FCB 99
+                            59      ENDIF
+                            60      FCB 99
+                            61      ENDIF
+                            62      IFLT VERSION-3
+1013   06                   63      FCB 6
+                            64      ENDIF
+                            65      IFLT VERSION-2
+                            66      FCB 99
+                            67      ENDIF
+                            68      IFLE VERSION-2
+1014   07                   69      FCB 7
+                            70      ENDIF
+                            71      IFLE VERSION-3
+1015   08                   72      FCB 8
+                            73      ENDIF
+                            74      IFLE VERSION-1
+                            75      FCB 99
+                            76      ENDIF
+                            77      IFLT COUNT
+1016   09                   78      FCB 9
+                            79      ENDIF
+                            80      IFGT $FFFF              ; not -1
+1017   0A                   81      FCB 10
+                            82      ENDIF
+1018   48656C6C6F207468     83  MSG:    FCC "Hello there, world" FCB 13,0
+1020   6572652C20776F72
+1028   6C640D00
+102C   4C6F6F70414C4F4F     84          FCC 'Loop','A','LOOP'
+1034   50
+1035                        85  BUF:    RMB 20
+1049   101810351049         86  TABLE:  FDB MSG, BUF,
+                            87              TABLE
+104F                        88  LAST:
+104F   39                   89      RTS
+                            90      IF DEBUG
+                            91      END START               ; nothing is read after this
+                            92      ELSE
+                            93      END LAST
+                            94      ENDIF
 
 Symbols:
-102B   label   BUF
+1035   label   BUF
 FFFE   set     COUNT
 0001   equ     DEBUG
-1045   label   LAST
+104F   label   LAST
 1003   label   LOOP
-100E   label   MSG
+1018   label   MSG
 1000   label   START
-103F   label   TABLE
+1049   label   TABLE
+0002   equ     VERSION

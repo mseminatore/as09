@@ -513,6 +513,33 @@ FWDL:
     LDA     BACKL-BACKL-1,X
     FCB     -1,+1,3-1
 
+    ; minus before symbols and parentheses
+NEGSYM EQU 3
+    LDA     #-NEGSYM
+    LDA     #-(NEGSYM+1)
+    LDA     #- 5
+    LDA     #5--NEGSYM
+    LDA     #2*-NEGSYM+1
+    LDA     #-NEGSYM*2+1
+    LDA     #-~NEGSYM
+    LDA     #~-NEGSYM
+    LDB     #--NEGSYM
+    LDA     #-'A'
+    LDX     #-NEGSYM
+    LDX     #*-NEGSYM
+    LDX     #-*+*
+    LDA     -NEGSYM,X
+    LDA     [-NEGSYM,X]
+    LDA     -(NEGSYM+20),Y
+    LEAX    -NEGSYM-300,X
+    LDA     ,-X
+    LDA     ,--X
+    LDA     [,--X]
+    FCB     -NEGSYM,1,-NEGSYM
+    FDB     -NEGSYM,-(1)
+NEGSYM2 EQU -NEGSYM
+    LDA     #NEGSYM2
+
     ; strings are separate from labels, and keep their case
     FCC     'StrLabel','A','STRLABEL'
 STRLABEL:

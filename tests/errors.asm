@@ -44,6 +44,9 @@ VALUE2 EQU )
     IF 1                ; skipped
     ENDIF
     ENDIF
+    IFGE UNDEF5         ; skipped, as the value isn't known
+    skipped (
+    ENDIF
     IF IF 1
     ENDIF
 OPERANDS MACRO
@@ -53,5 +56,12 @@ OPERANDS MACRO
     OPERANDS #1
     OPERANDS #1,#2
     LDA #302            ; still reading
+    LDA #-(200)
+    LDX #-UNDEF6        ; must be known
     LDX UNDEF4
+    LDA END                 ; doesn't end the source
+    LDQ #2
+    IF 1                    ; no ENDIF
 END HERE
+    ELSE
+    LDQ #3
